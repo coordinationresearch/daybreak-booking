@@ -109,8 +109,8 @@ describe("Daybreak's answers", () => {
     expect(readBookingAnswer(500, secret)).toMatchObject({
       code: "unavailable",
     });
-    // Any other 504 is a proxy that gave up, which says nothing of the booking.
-    expect(readBookingAnswer(504, null)).toMatchObject({ code: "unavailable" });
+    // Any other 500 is a failure that says nothing of the booking.
+    expect(readBookingAnswer(500, null)).toMatchObject({ code: "unavailable" });
     // A 200 without a booking is no booking.
     expect(readBookingAnswer(200, { what: 1 })).toMatchObject({
       code: "unavailable",
@@ -119,7 +119,7 @@ describe("Daybreak's answers", () => {
 
   it("says Google hasn't confirmed a booking yet, neither booked nor refused", () => {
     const body = { error: { code: "pending", message: "internal detail", requestId: "0123456789abcdefghij" } };
-    expect(readBookingAnswer(504, body)).toEqual({
+    expect(readBookingAnswer(500, body)).toEqual({
       ok: false,
       code: "pending",
       message: MESSAGES.pending,

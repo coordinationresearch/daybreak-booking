@@ -101,8 +101,8 @@ describe("the client against Daybreak's fixtures", () => {
   it("gives a booking Google hasn't confirmed the request ID to ask again with", async () => {
     const pending = caseNamed("pending");
     const { requestId, ...booking } = pending.request.body as BookingRequest;
-    const { fetch } = fakeDeployment(CASES, () => new Response(JSON.stringify(pending.response.body), { status: 504 }));
-    await expect(client(fetch).book("meet", booking)).rejects.toMatchObject({ code: "pending", status: 504, requestId });
+    const { fetch } = fakeDeployment(CASES, () => new Response(JSON.stringify(pending.response.body), { status: 500 }));
+    await expect(client(fetch).book("meet", booking)).rejects.toMatchObject({ code: "pending", status: 500, requestId });
   });
 
   it("answers unavailable when the deployment doesn't answer", async () => {

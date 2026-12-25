@@ -105,22 +105,22 @@ describe("a booking Google hasn't confirmed", () => {
     return handler(deployment)(pageRequest(path, { method: "POST", body: JSON.stringify(body) }));
   };
 
-  it("reaches the page as 504 `pending` with the request ID and nothing else the deployment said", async () => {
-    const response = await answering(504, { code: "pending", message: "Not yet.", requestId: "0123456789abcdefghij", at: DEPLOYMENT });
-    expect(response.status).toBe(504);
+  it("reaches the page as 500 `pending` with the request ID and nothing else the deployment said", async () => {
+    const response = await answering(500, { code: "pending", message: "Not yet.", requestId: "0123456789abcdefghij", at: DEPLOYMENT });
+    expect(response.status).toBe(500);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(await response.json()).toEqual({ error: { code: "pending", message: "Not yet.", requestId: "0123456789abcdefghij" } });
   });
 
   it("leaves out a request ID that isn't one", async () => {
-    const response = await answering(504, { code: "pending", message: "Not yet.", requestId: DEPLOYMENT });
-    expect(response.status).toBe(504);
+    const response = await answering(500, { code: "pending", message: "Not yet.", requestId: DEPLOYMENT });
+    expect(response.status).toBe(500);
     await expectNoDeploymentAddress(response);
   });
 
-  it("isn't what any other 504 says", async () => {
-    expect((await answering(504, { code: "timeout", message: "x" })).status).toBe(502);
-    expect((await answering(504, null)).status).toBe(502);
+  it("isn't what any other 500 says", async () => {
+    expect((await answering(500, { code: "timeout", message: "x" })).status).toBe(502);
+    expect((await answering(500, null)).status).toBe(502);
   });
 });
 

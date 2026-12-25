@@ -226,8 +226,8 @@ export function readBookingAnswer(status: number, body: unknown): BookResult {
       return { ok: false, code: "too_many", message: MESSAGES.tooMany };
     case 503:
       return { ok: false, code: "closed", message: MESSAGES.closed };
-    case 504:
-      // Any other 504 is a proxy that gave up, which says nothing of the booking.
+    case 500:
+      // Any other 500 is a failure that says nothing of the booking.
       return error.code === "pending"
         ? { ok: false, code: "pending", message: MESSAGES.pending }
         : { ok: false, code: "unavailable", message: MESSAGES.unavailable };

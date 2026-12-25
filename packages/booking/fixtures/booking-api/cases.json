@@ -27,7 +27,7 @@
           "howToBook": [
             "GET https://your-deployment.convex.site/book/v1/<slug>?from=YYYY-MM-DD&days=7 gives the link's open time, Day by Day, in milliseconds since epoch, with `timeZone`, the host's Home time zone, and `suggested`, the starts best for the host.",
             "POST https://your-deployment.convex.site/book/v1/<slug> with {\"start\": <ms>, \"length\": <minutes from the link's lengths>, \"name\", \"email\", \"about\"?: \"<what it's about, one line>\", \"linkedin\"?: \"<linkedin.com address>\", \"phone\"?: \"<phone number, with + and the country code outside the US>\", \"guests\"?: [{\"email\", \"name\"?}] (up to 5, each invited too), \"meetingName\"?: \"<up to 40 characters, which the title leads with>\", \"requestId\"?: \"<20+ characters 0-9 and a-v, the same on a retry>\"} books it. Google emails the invite.",
-            "A start is on the quarter hour and must fit inside one open stretch. 409 means the time was taken; pick another. 504 means Google hasn't confirmed it yet: send the same request again with the same `requestId`, which the error gives, to check, never as a new one.",
+            "A start is on the quarter hour and must fit inside one open stretch. 409 means the time was taken; pick another. 500 means Google hasn't confirmed it yet: send the same request again with the same `requestId`, which the error gives, to check, never as a new one.",
             "GET https://your-deployment.convex.site/book/v1/openapi.json is the OpenAPI document, with every error each route answers."
           ]
         }
@@ -199,7 +199,7 @@
         }
       },
       "response": {
-        "status": 504,
+        "status": 500,
         "body": {
           "error": {
             "code": "pending",

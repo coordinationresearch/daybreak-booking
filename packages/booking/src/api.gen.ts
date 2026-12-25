@@ -62,7 +62,7 @@ export interface paths {
         /** A link's open time, Day by Day, and the starts best for the host. */
         get: operations["page"];
         put?: never;
-        /** Books a time. It answers once Google has the event, or 504 after about 6 seconds without Google's answer. Google emails the invite to the booker and their guests. */
+        /** Books a time. It answers once Google has the event, or 500 after about 6 seconds without Google's answer. Google emails the invite to the booker and their guests. */
         post: operations["book"];
         delete?: never;
         options?: never;
@@ -444,23 +444,8 @@ export interface operations {
                     };
                 };
             };
-            /** @description The host has paused bookings or can't take them right now, or Google refused the event. Nothing was booked. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        error: {
-                            /** @constant */
-                            code: "closed";
-                            message: string;
-                        };
-                    };
-                };
-            };
             /** @description Google hasn't confirmed the event yet, so it may still be booked. Send the same request with the same `requestId` to check. That never books a second time. */
-            504: {
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -472,6 +457,21 @@ export interface operations {
                             message: string;
                             /** @description The request's ID, made by the server if the request had none. */
                             requestId: string;
+                        };
+                    };
+                };
+            };
+            /** @description The host has paused bookings or can't take them right now, or Google refused the event. Nothing was booked. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /** @constant */
+                            code: "closed";
+                            message: string;
                         };
                     };
                 };

@@ -26,7 +26,7 @@ export const BOOKING_ERRORS = {
   too_many: 429,
   closed: 503,
   /** Google hasn't confirmed the booking yet: send the same request again, with the same `requestId`. */
-  pending: 504,
+  pending: 500,
 } as const;
 
 /** A code from the deployment, or one a proxy adds: `forbidden` (the person check) and `unavailable` (the deployment didn't answer). */

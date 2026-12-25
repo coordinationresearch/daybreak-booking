@@ -327,7 +327,7 @@
       },
       "post": {
         "operationId": "book",
-        "summary": "Books a time. It answers once Google has the event, or 504 after about 6 seconds without Google's answer. Google emails the invite to the booker and their guests.",
+        "summary": "Books a time. It answers once Google has the event, or 500 after about 6 seconds without Google's answer. Google emails the invite to the booker and their guests.",
         "parameters": [
           {
             "name": "slug",
@@ -499,37 +499,7 @@
               }
             }
           },
-          "503": {
-            "description": "The host has paused bookings or can't take them right now, or Google refused the event. Nothing was booked.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "required": [
-                    "error"
-                  ],
-                  "properties": {
-                    "error": {
-                      "type": "object",
-                      "required": [
-                        "code",
-                        "message"
-                      ],
-                      "properties": {
-                        "code": {
-                          "const": "closed"
-                        },
-                        "message": {
-                          "type": "string"
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "504": {
+          "500": {
             "description": "Google hasn't confirmed the event yet, so it may still be booked. Send the same request with the same `requestId` to check. That never books a second time.",
             "content": {
               "application/json": {
@@ -556,6 +526,36 @@
                         "requestId": {
                           "type": "string",
                           "description": "The request's ID, made by the server if the request had none."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The host has paused bookings or can't take them right now, or Google refused the event. Nothing was booked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code",
+                        "message"
+                      ],
+                      "properties": {
+                        "code": {
+                          "const": "closed"
+                        },
+                        "message": {
+                          "type": "string"
                         }
                       }
                     }
