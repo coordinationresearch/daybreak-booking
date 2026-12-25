@@ -38,7 +38,7 @@ A `(Request) => Promise<Response>` that serves:
 
 A POST must be `Content-Type: application/json` and at most 16 KB; anything else is refused before the deployment is called, so another site's page can't post a form to your proxy without a CORS preflight.
 
-Refusals answer `{ error: { code, message } }`: the deployment's own (`invalid` 400, `not_found` 404, `taken` 409, `too_many` 429, `closed` 503, and `pending` 504, with the `requestId`, when Google hasn't confirmed the booking yet: send the same request again to check), or `invalid` 415 for a body that isn't JSON, `forbidden` 403 when the person check fails, and `unavailable` 502 when the deployment doesn't answer. Reads carry `Cache-Control: s-maxage=60` so a CDN shares them; bookings and refusals are never cached. No response carries the deployment's address.
+Refusals answer `{ error: { code, message } }`: the deployment's own (`invalid` 400, `not_found` 404, `taken` 409, `too_many` 429, `closed` 503, and `pending` 504, with the `requestId`, when Google hasn't confirmed the booking yet: send the same request again to check; `closed` then means nothing was booked, so send a new one), or `invalid` 415 for a body that isn't JSON, `forbidden` 403 when the person check fails, and `unavailable` 502 when the deployment doesn't answer. Reads carry `Cache-Control: s-maxage=60` so a CDN shares them; bookings and refusals are never cached. No response carries the deployment's address.
 
 Next.js, `app/api/booking/[[...path]]/route.ts`:
 

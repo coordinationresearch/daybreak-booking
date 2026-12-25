@@ -153,6 +153,7 @@ describe("booking on /meet", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.query.mockReset();
+    mocks.mutateAsync.mockReset();
   });
   afterEach(cleanup);
 
@@ -720,6 +721,89 @@ describe("booking on /meet", () => {
     await user.click(await screen.findByRole("button", { name: "Check again" }));
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(MESSAGES.closed));
     expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+  });
+
+  /** Books 2:00p ET, which Google doesn't confirm, then reads the Days again without it. */
+  const unconfirmed = async () => {
+    mocks.mutateAsync.mockResolvedValueOnce(pending);
+    const { rerender } = render(<MeetBooking slug="meet" initial={PAGE} />);
+    const user = await fillForm();
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    await screen.findByRole("button", { name: "Check again" });
+    const without = {
+      ...PAGE,
+      days: PAGE.days.map((day, i) => (i === 0 ? { ...day, open: [{ start: at(9), end: at(10) }] } : day)),
+      suggested: [at(9)],
+    };
+    mocks.query.mockReturnValue({ status: "open", page: without });
+    rerender(<MeetBooking slug="meet" initial={PAGE} />);
+    return user;
+  };
+  const warning = () =>
+    screen.queryByText((_, el) => el?.getAttribute("role") === "status" && /may still go through/.test(el.textContent ?? ""));
+
+  it("keeps an unconfirmed time picked, and its Check again, once the Days are read without it", async () => {
+    const user = await unconfirmed();
+    expect(warning()).toBeNull();
+    mocks.mutateAsync.mockResolvedValueOnce({ ok: true, booked: { start: at(11), end: at(11, 30), title: "Ana 🤝 Sam" } });
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    expect(await screen.findByRole("heading", { name: "You're meeting Sam" })).toBeTruthy();
+    expect(sent()[1]).toEqual(sent()[0]);
+  });
+
+  it("says the first may still go through before another time is booked, and leads back to it", async () => {
+    const user = await unconfirmed();
+    await user.click(screen.getByRole("button", { name: "Back to the nearest best time" }));
+    expect(warning()!.textContent).toContain("Tue, Nov 10th at 2:00 PM ET may still go through. Booking another time could make two meetings.");
+    expect(screen.getByRole("button", { name: "Book 30 minutes" })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Check that time again" }));
+    expect(warning()).toBeNull();
+    mocks.mutateAsync.mockResolvedValueOnce(pending);
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(2));
+    expect(sent()[1]).toEqual(sent()[0]);
+  }, 15_000);
+
+  it("goes back to the unconfirmed time when another turns out taken", async () => {
+    const user = await unconfirmed();
+    await user.click(screen.getByRole("button", { name: "Back to the nearest best time" }));
+    mocks.mutateAsync.mockResolvedValueOnce({ ok: false, code: "taken", message: MESSAGES.taken });
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(MESSAGES.taken);
+    mocks.mutateAsync.mockResolvedValueOnce(pending);
+    await user.click(await screen.findByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(3));
+    expect(sent()[2]).toEqual(sent()[0]);
+  }, 15_000);
+
+  it("keeps two unconfirmed times apart, each checked with its own request ID", async () => {
+    const user = await unconfirmed();
+    await user.click(screen.getByRole("button", { name: "Back to the nearest best time" }));
+    mocks.mutateAsync.mockResolvedValueOnce(pending);
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    await screen.findByRole("button", { name: "Check again" });
+    expect(sent()[1]!.requestId).not.toBe(sent()[0]!.requestId);
+    await user.click(screen.getByRole("button", { name: "Check that time again" }));
+    mocks.mutateAsync.mockResolvedValueOnce(pending);
+    await user.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(3));
+    expect(sent()[2]).toEqual(sent()[0]);
+  }, 15_000);
+
+  it("sends a new request ID after a refusal, since the old one stays refused", async () => {
+    const closed = { ok: false, code: "closed", message: MESSAGES.closed };
+    mocks.mutateAsync.mockResolvedValueOnce(closed).mockResolvedValueOnce({
+      ok: true,
+      booked: { start: at(11), end: at(11, 30), title: "Ana 🤝 Sam" },
+    });
+    render(<MeetBooking slug="meet" initial={PAGE} />);
+    const user = await fillForm();
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(MESSAGES.closed);
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    expect(await screen.findByRole("heading", { name: "You're meeting Sam" })).toBeTruthy();
+    expect(sent()[1]!.requestId).toMatch(REQUEST_ID);
+    expect(sent()[1]!.requestId).not.toBe(sent()[0]!.requestId);
   });
 
   it("retries a dropped request with the same request ID, then confirms", async () => {

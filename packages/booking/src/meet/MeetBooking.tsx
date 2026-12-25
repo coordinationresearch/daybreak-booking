@@ -348,6 +348,12 @@ function firstBest(initial: BookingPage): Selected | null {
   return start !== undefined && day ? { start, day } : null;
 }
 
+/** A request Google hasn't confirmed, with the Day its time was picked on. */
+type Unconfirmed = {
+  request: BookingFields & { requestId: string };
+  day: BookingDay;
+};
+
 export function MeetBooking({
   slug,
   initial,
@@ -516,11 +522,10 @@ export function MeetBooking({
     return () => clearInterval(timer);
   }, []);
   const attempt = useRef<Attempt | null>(null);
-  // The request Google hasn't confirmed yet, as it was sent. Its event holds
-  // its time, so a new request for that time would be told it's taken.
-  const [unconfirmed, setUnconfirmed] = useState<
-    (BookingFields & { requestId: string }) | null
-  >(null);
+  // The requests Google hasn't confirmed yet, as they were sent, oldest
+  // first. Each one's event holds its time, so a new request for that time
+  // would be told it's taken.
+  const [unconfirmed, setUnconfirmed] = useState<Unconfirmed[]>([]);
   const turnstile = useRef<TurnstileHandle>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const bookedHeading = useRef<HTMLHeadingElement>(null);
@@ -534,9 +539,9 @@ export function MeetBooking({
   );
   const selection = selected?.start ?? null;
   const askingAgain =
-    unconfirmed?.start === selection && unconfirmed?.length === length
-      ? unconfirmed
-      : null;
+    unconfirmed.find(
+      ({ request }) => request.start === selection && request.length === length,
+    ) ?? null;
   const best = selection !== null && suggestions.includes(selection);
   // The best time nearest the one picked, for the way back to it.
   const nearestBest =
@@ -554,6 +559,15 @@ export function MeetBooking({
     // A tick under the finger for a new time; outside a tap it does nothing.
     if (start !== selected?.start) tick();
     setSelected({ start, day });
+    setFailure(null);
+    setSheet((at) => (at === "closed" ? "peek" : at));
+  };
+
+  /** Picks an unconfirmed request's time again, which its own event may have
+   * taken off the Days since. */
+  const backTo = ({ request, day }: Unconfirmed) => {
+    setLength(request.length);
+    setSelected({ start: request.start, day });
     setFailure(null);
     setSheet((at) => (at === "closed" ? "peek" : at));
   };
@@ -655,8 +669,8 @@ export function MeetBooking({
         ? { meetingName: fields.meetingName.replace(/\s+/g, " ").trim() }
         : {}),
     };
-    let request = askingAgain;
-    if (request === null) {
+    let request = askingAgain?.request;
+    if (request === undefined) {
       attempt.current = attemptFor(attempt.current, attemptKey(typed));
       request = { ...typed, requestId: attempt.current.requestId };
     }
@@ -675,6 +689,15 @@ export function MeetBooking({
       };
     }
     turnstile.current?.reset();
+    const { requestId } = request;
+    // Any other answer, such as a dropped connection or a failed person
+    // check, says nothing new of a request already unconfirmed, and none
+    // says anything of another request.
+    const others = unconfirmed.filter((u) => u.request.requestId !== requestId);
+    if (answer.ok || answer.code === "taken" || answer.code === "closed")
+      setUnconfirmed(others);
+    else if (answer.code === "pending" && selected && !askingAgain)
+      setUnconfirmed([...others, { request, day: selected.day }]);
     if (answer.ok) {
       // The confirmation's dust bursts from the Book button, where it is
       // on the screen. The confirmation opens at the page's top, so a
@@ -694,7 +717,6 @@ export function MeetBooking({
         ? [...takeRing(), ...sampleForm(form, button ?? null)]
         : [];
       attempt.current = null;
-      setUnconfirmed(null);
       document.scrollingElement?.scrollTo?.({ top: 0, behavior: "instant" });
       flushSync(() => {
         setSheet("closed");
@@ -712,15 +734,20 @@ export function MeetBooking({
       return;
     }
     setFailure(answer);
-    // Any other answer, such as a dropped connection or a failed person
-    // check, says nothing new of a request already unconfirmed.
-    if (answer.code === "pending") setUnconfirmed(request);
-    else if (answer.code === "taken" || answer.code === "closed")
-      setUnconfirmed(null);
+    // The deployment keeps refusing a request it refused, and booked nothing
+    // for it, so the next press is a new one.
+    if (answer.code === "closed") attempt.current = null;
     if (recoveryFor(answer.code) === "repick") {
       attempt.current = null;
-      setSelected(null);
-      setSheet("closed");
+      // Back to a time that may still be theirs, if there is one.
+      const last = others.at(-1);
+      if (last) {
+        setLength(last.request.length);
+        setSelected({ start: last.request.start, day: last.day });
+      } else {
+        setSelected(null);
+        setSheet("closed");
+      }
       void invalidate();
     }
   };
@@ -728,7 +755,9 @@ export function MeetBooking({
   const reset = (dust?: Seed[]) => {
     returning.current = dust ?? null;
     setBooked(null);
-    setSelected(null);
+    const last = unconfirmed.at(-1);
+    if (last) backTo(last);
+    else setSelected(null);
     // Another time keeps who's booking; what this one was about, who came
     // along, and its name were this meeting's.
     setFields((f) => ({ ...f, about: "", guests: [], meetingName: "" }));
@@ -1278,6 +1307,23 @@ export function MeetBooking({
         <Problem>{failure.message}</Problem>
       )}
 
+      {/* Said as soon as another time is picked, before it's asked for. */}
+      {unconfirmed
+        .filter((each) => each !== askingAgain)
+        .map((each) => (
+          <StillOpen
+            key={each.request.requestId}
+            text={slotText(
+              each.request.start,
+              each.request.start + each.request.length * MINUTE,
+              hostZone,
+              bookerZone,
+            )}
+            disabled={book.isPending}
+            onBack={() => backTo(each)}
+          />
+        ))}
+
       {/* Where the meeting happens, the form's last line, half as far over
         the Book button as the fields sit from it. */}
       <p
@@ -1778,6 +1824,35 @@ function GrowingText({
         styles.growing,
       )}
     />
+  );
+}
+
+/** A time Google may still book, said beside another one, with the way back to it. */
+function StillOpen({
+  text,
+  disabled,
+  onBack,
+}: {
+  text: ReturnType<typeof slotText>;
+  disabled: boolean;
+  onBack: () => void;
+}) {
+  const { day, start, zone } = text.booker;
+  return (
+    <div className="space-y-1 text-sm">
+      <p role="status" className="font-semibold">
+        {day} at {start} {zone} may still go through. Booking another time
+        could make two meetings.
+      </p>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onBack}
+        className={styles.add}
+      >
+        Check that time again
+      </button>
+    </div>
   );
 }
 
