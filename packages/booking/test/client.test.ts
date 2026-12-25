@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 
-import { BookingError, createClient, normalizeUrl } from "../src/index.js";
+import { BookingError, type BookingRequest, createClient, normalizeUrl } from "../src/index.js";
 import { CASES, DEPLOYMENT, KEY, caseNamed, fakeDeployment } from "./support/fake-deployment.js";
 
 const client = (fetch: typeof globalThis.fetch, key: string | undefined = KEY) =>
@@ -96,6 +96,13 @@ describe("the client against Daybreak's fixtures", () => {
       return new Response(JSON.stringify({ links: [] }), { status: 200 });
     }).links();
     expect(inits[0]!.redirect).toBe("error");
+  });
+
+  it("gives a booking Google hasn't confirmed the request ID to ask again with", async () => {
+    const pending = caseNamed("pending");
+    const { requestId, ...booking } = pending.request.body as BookingRequest;
+    const { fetch } = fakeDeployment(CASES, () => new Response(JSON.stringify(pending.response.body), { status: 504 }));
+    await expect(client(fetch).book("meet", booking)).rejects.toMatchObject({ code: "pending", status: 504, requestId });
   });
 
   it("answers unavailable when the deployment doesn't answer", async () => {

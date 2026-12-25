@@ -98,6 +98,32 @@ describe("the proxy against Daybreak's fixtures", () => {
   });
 });
 
+describe("a booking Google hasn't confirmed", () => {
+  const answering = (status: number, error: unknown) => {
+    const deployment = async () => new Response(JSON.stringify({ error }), { status, headers: JSON_TYPE });
+    const { path, body } = caseNamed("book").request;
+    return handler(deployment)(pageRequest(path, { method: "POST", body: JSON.stringify(body) }));
+  };
+
+  it("reaches the page as 504 `pending` with the request ID and nothing else the deployment said", async () => {
+    const response = await answering(504, { code: "pending", message: "Not yet.", requestId: "0123456789abcdefghij", at: DEPLOYMENT });
+    expect(response.status).toBe(504);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(await response.json()).toEqual({ error: { code: "pending", message: "Not yet.", requestId: "0123456789abcdefghij" } });
+  });
+
+  it("leaves out a request ID that isn't one", async () => {
+    const response = await answering(504, { code: "pending", message: "Not yet.", requestId: DEPLOYMENT });
+    expect(response.status).toBe(504);
+    await expectNoDeploymentAddress(response);
+  });
+
+  it("isn't what any other 504 says", async () => {
+    expect((await answering(504, { code: "timeout", message: "x" })).status).toBe(502);
+    expect((await answering(504, null)).status).toBe(502);
+  });
+});
+
 describe("the proxy's own checks", () => {
   it("refuses a bad `from` or `days`, and a slug that can't be one, without calling", async () => {
     const deployment = fakeDeployment();

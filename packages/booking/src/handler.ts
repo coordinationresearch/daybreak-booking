@@ -1,5 +1,5 @@
 import { type RawAnswer, assertServer, createClient } from "./client.js";
-import { DAY_PATTERN, SLUG_PATTERN } from "./types.js";
+import { DAY_PATTERN, REQUEST_ID, SLUG_PATTERN } from "./types.js";
 
 /**
  * The proxy a booking page calls: a `(Request) => Response` that any
@@ -16,7 +16,9 @@ import { DAY_PATTERN, SLUG_PATTERN } from "./types.js";
  *   `turnstileToken` when the handler has a Turnstile secret, and answers
  *   `{ booked }`. It drops `turnstileToken` and `registration` (which the
  *   Daybreak site's proxy reads and this one doesn't) before forwarding.
- * Refusals answer `{ error: { code, message } }`: the deployment's own, or
+ * Refusals answer `{ error: { code, message } }`: the deployment's own, with
+ * the `requestId` to ask again with on a 504 `pending` (Google hasn't
+ * confirmed the booking yet), or
  * 403 `forbidden` for a failed person check, 415 `invalid` for a body that
  * isn't JSON, and 502 `unavailable` when the deployment didn't answer.
  */
@@ -239,7 +241,7 @@ async function verifyTurnstile(
   }
 }
 
-/** The deployment's refusal, rebuilt from its code and message alone, or 502 `unavailable` for anything else. */
+/** The deployment's refusal, rebuilt from its code and message alone, and a `pending` booking's request ID, or 502 `unavailable` for anything else. */
 function passRefusal({ status, body }: RawAnswer): Response {
   const error = isObject(body) && isObject(body.error) ? body.error : null;
   if (status >= 400 && status < 500 && error && typeof error.code === "string") {
@@ -248,6 +250,12 @@ function passRefusal({ status, body }: RawAnswer): Response {
   }
   if (status === 503 && error && typeof error.code === "string") {
     return refuse(503, error.code, typeof error.message === "string" ? error.message : error.code);
+  }
+  // Any other 504 is a gateway that gave up, which says nothing of the booking.
+  if (status === 504 && error && error.code === "pending") {
+    const message = typeof error.message === "string" ? error.message : "pending";
+    const requestId = typeof error.requestId === "string" && REQUEST_ID.test(error.requestId) ? error.requestId : undefined;
+    return json(504, { error: { code: "pending", message, ...(requestId !== undefined && { requestId }) } }, "no-store");
   }
   return refuse(502, "unavailable", "The calendar didn't answer. Try again in a minute.");
 }

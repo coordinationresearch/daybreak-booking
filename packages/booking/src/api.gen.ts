@@ -62,7 +62,7 @@ export interface paths {
         /** A link's open time, Day by Day, and the starts best for the host. */
         get: operations["page"];
         put?: never;
-        /** Books a time. Google emails the invite to the booker and their guests. */
+        /** Books a time. It answers once Google has the event, or 504 after about 6 seconds without Google's answer. Google emails the invite to the booker and their guests. */
         post: operations["book"];
         delete?: never;
         options?: never;
@@ -131,17 +131,19 @@ export interface components {
             start: number;
             /** @description Minutes, one of the link's lengths. */
             length: number;
+            /** @description Up to 100 characters, never a web address: a scheme is refused, and a space follows each dot a letter follows, so "St.John" is saved as "St. John". A guest's name likewise. The booker's never holds HTML. */
             name: string;
             email: string;
-            /** @description What it's about, one line of up to 200 characters, never a web address. */
+            /** @description What it's about, one line of up to 200 characters, never a web address or HTML. */
             about?: string;
-            /** @description A linkedin.com address. */
+            /** @description A linkedin.com page, https, kept without its query or fragment, never holding HTML. */
             linkedin?: string;
             /** @description With + and the country code outside the US. */
             phone?: string;
             /** @description Up to 5, each invited too. */
             guests?: {
                 email: string;
+                /** @description Up to 100 characters, never a web address, its dots spaced as the booker's name's are. */
                 name?: string;
             }[];
             /** @description Up to 40 characters, which the event's title leads with. */
@@ -285,7 +287,7 @@ export interface operations {
             header?: {
                 /** @description A booking key, a `booking` Device's token, which a website's server holds. A live key counts its callers apart for the per-caller limit, by `X-Daybreak-Booking-Client`. Without one, or with an unknown or revoked one, a call shares the direct limit of 5 bookings a day. */
                 "X-Daybreak-Booking-Key"?: string;
-                /** @description The address of the visitor a website's server books for, beside its booking key. */
+                /** @description The address of the visitor a website's server books for, beside its booking key. An IPv6 one counts by its /64. */
                 "X-Daybreak-Booking-Client"?: string;
             };
             path: {
@@ -335,7 +337,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description The host has paused bookings. */
+            /** @description The host has paused bookings, or can't take them right now. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -358,7 +360,7 @@ export interface operations {
             header?: {
                 /** @description A booking key, a `booking` Device's token, which a website's server holds. A live key counts its callers apart for the per-caller limit, by `X-Daybreak-Booking-Client`. Without one, or with an unknown or revoked one, a call shares the direct limit of 5 bookings a day. */
                 "X-Daybreak-Booking-Key"?: string;
-                /** @description The address of the visitor a website's server books for, beside its booking key. */
+                /** @description The address of the visitor a website's server books for, beside its booking key. An IPv6 one counts by its /64. */
                 "X-Daybreak-Booking-Client"?: string;
             };
             path: {
@@ -373,7 +375,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Booked. */
+            /** @description Booked, and Google has the event. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -442,7 +444,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description The host has paused bookings, or can't take them right now. */
+            /** @description The host has paused bookings or can't take them right now, or Google refused the event. Nothing was booked. */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -453,6 +455,23 @@ export interface operations {
                             /** @constant */
                             code: "closed";
                             message: string;
+                        };
+                    };
+                };
+            };
+            /** @description Google hasn't confirmed the event yet, so it may still be booked. Send the same request with the same `requestId` to check. That never books a second time. */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: {
+                            /** @constant */
+                            code: "pending";
+                            message: string;
+                            /** @description The request's ID, made by the server if the request had none. */
+                            requestId: string;
                         };
                     };
                 };

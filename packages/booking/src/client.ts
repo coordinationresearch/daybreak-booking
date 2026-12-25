@@ -4,6 +4,7 @@ import {
   type BookingRequest,
   type Booked,
   DAY_PATTERN,
+  REQUEST_ID,
 } from "./types.js";
 
 /**
@@ -32,11 +33,14 @@ export type CallOptions = {
 export class BookingError extends Error {
   readonly status: number;
   readonly code: string;
-  constructor(status: number, code: string, message: string) {
+  /** With `pending`, the request ID to send the same booking again with, the caller's own or the one the deployment made. */
+  readonly requestId?: string;
+  constructor(status: number, code: string, message: string, requestId?: string) {
     super(message);
     this.name = "BookingError";
     this.status = status;
     this.code = code;
+    if (requestId !== undefined) this.requestId = requestId;
   }
 }
 
@@ -48,7 +52,11 @@ export type BookingClient = {
   links(options?: CallOptions): Promise<BookingIndex>;
   /** A link's open time from `from` for `days` Days (7 unless given, at most 28). */
   page(slug: string, options?: CallOptions & { from?: string; days?: number }): Promise<BookingPage>;
-  /** Books a time. Sending the same `requestId` again answers the first booking. */
+  /**
+   * Books a time, answering once Google has the event. Sending the same `requestId` again answers the
+   * first booking. A `pending` error means Google hasn't confirmed it yet: send the same booking again
+   * with the error's `requestId`, never as a new one, which could book twice.
+   */
   book(slug: string, booking: BookingRequest, options?: CallOptions): Promise<Booked>;
   /** Whether the key is live: false once it's revoked in Settings. */
   checkKey(): Promise<boolean>;
@@ -156,10 +164,11 @@ function isObjectWith<T>(field: string) {
 export function errorFrom(status: number, body: unknown): BookingError {
   const error =
     typeof body === "object" && body !== null && "error" in body && typeof body.error === "object" && body.error !== null
-      ? (body.error as { code?: unknown; message?: unknown })
+      ? (body.error as { code?: unknown; message?: unknown; requestId?: unknown })
       : null;
   if (status >= 400 && error && typeof error.code === "string") {
-    return new BookingError(status, error.code, typeof error.message === "string" ? error.message : error.code);
+    const requestId = typeof error.requestId === "string" && REQUEST_ID.test(error.requestId) ? error.requestId : undefined;
+    return new BookingError(status, error.code, typeof error.message === "string" ? error.message : error.code, requestId);
   }
   return new BookingError(status === 0 ? 502 : status, "unavailable", "The deployment didn't answer.");
 }

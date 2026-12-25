@@ -45,6 +45,7 @@ import {
   type Attempt,
   type BookResult,
   type Booked,
+  type BookingFields,
   GUESTS_MOST,
   MEETING_NAME_LENGTH,
   MESSAGES,
@@ -515,6 +516,11 @@ export function MeetBooking({
     return () => clearInterval(timer);
   }, []);
   const attempt = useRef<Attempt | null>(null);
+  // The request Google hasn't confirmed yet, as it was sent. Its event holds
+  // its time, so a new request for that time would be told it's taken.
+  const [unconfirmed, setUnconfirmed] = useState<
+    (BookingFields & { requestId: string }) | null
+  >(null);
   const turnstile = useRef<TurnstileHandle>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const bookedHeading = useRef<HTMLHeadingElement>(null);
@@ -527,6 +533,10 @@ export function MeetBooking({
     length,
   );
   const selection = selected?.start ?? null;
+  const askingAgain =
+    unconfirmed?.start === selection && unconfirmed?.length === length
+      ? unconfirmed
+      : null;
   const best = selection !== null && suggestions.includes(selection);
   // The best time nearest the one picked, for the way back to it.
   const nearestBest =
@@ -560,6 +570,8 @@ export function MeetBooking({
 
   const pickLength = (next: number) => {
     setLength(next);
+    // What's said of the length sent isn't so of another.
+    if (failure?.code === "pending") setFailure(null);
     if (!selected) return;
     const start = resize(selected.day.open, selected.start, next);
     setSelected(start === null ? null : { start, day: selected.day });
@@ -630,7 +642,7 @@ export function MeetBooking({
           ));
     const linkedin = linkedinAddress(fields.linkedin);
     const guests = sentGuests(fields.guests);
-    const request = {
+    const typed: BookingFields = {
       start: selection,
       length,
       name: fields.name.trim(),
@@ -643,13 +655,16 @@ export function MeetBooking({
         ? { meetingName: fields.meetingName.replace(/\s+/g, " ").trim() }
         : {}),
     };
-    attempt.current = attemptFor(attempt.current, attemptKey(request));
+    let request = askingAgain;
+    if (request === null) {
+      attempt.current = attemptFor(attempt.current, attemptKey(typed));
+      request = { ...typed, requestId: attempt.current.requestId };
+    }
     let answer: BookResult;
     try {
       answer = await book.mutateAsync({
         slug,
         ...request,
-        requestId: attempt.current.requestId,
         ...(token ? { turnstileToken: token } : {}),
       });
     } catch {
@@ -679,13 +694,14 @@ export function MeetBooking({
         ? [...takeRing(), ...sampleForm(form, button ?? null)]
         : [];
       attempt.current = null;
+      setUnconfirmed(null);
       document.scrollingElement?.scrollTo?.({ top: 0, behavior: "instant" });
       flushSync(() => {
         setSheet("closed");
         setBooked({
           booked: answer.booked,
           email: request.email,
-          guests: guests.length,
+          guests: request.guests?.length ?? 0,
           from:
             centre || seeds.length
               ? { ...(centre ?? { x: innerWidth / 2, y: innerHeight }), seeds }
@@ -696,6 +712,11 @@ export function MeetBooking({
       return;
     }
     setFailure(answer);
+    // Any other answer, such as a dropped connection or a failed person
+    // check, says nothing new of a request already unconfirmed.
+    if (answer.code === "pending") setUnconfirmed(request);
+    else if (answer.code === "taken" || answer.code === "closed")
+      setUnconfirmed(null);
     if (recoveryFor(answer.code) === "repick") {
       attempt.current = null;
       setSelected(null);
@@ -868,11 +889,13 @@ export function MeetBooking({
           state={
             book.isPending
               ? "Booking..."
-              : failure && recoveryFor(failure.code) === "retry"
-                ? "Try again"
-                : selection === null
-                  ? "Pick a time first"
-                  : null
+              : askingAgain
+                ? "Check again"
+                : failure && recoveryFor(failure.code) === "retry"
+                  ? "Try again"
+                  : selection === null
+                    ? "Pick a time first"
+                    : null
           }
           length={length}
         />

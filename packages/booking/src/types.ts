@@ -25,13 +25,15 @@ export const BOOKING_ERRORS = {
   taken: 409,
   too_many: 429,
   closed: 503,
+  /** Google hasn't confirmed the booking yet: send the same request again, with the same `requestId`. */
+  pending: 504,
 } as const;
 
 /** A code from the deployment, or one a proxy adds: `forbidden` (the person check) and `unavailable` (the deployment didn't answer). */
 export type BookingErrorCode = keyof typeof BOOKING_ERRORS | "forbidden" | "unavailable";
 
-/** Every error's body: `{ error: { code, message } }`. */
-export type BookingErrorBody = { error: { code: string; message: string } };
+/** Every error's body: `{ error: { code, message } }`, and with `pending` the `requestId` to ask again with. */
+export type BookingErrorBody = { error: { code: string; message: string; requestId?: string } };
 
 export const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 export const SLUG_PATTERN = /^[a-z0-9-]{1,64}$/;
