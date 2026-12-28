@@ -1,6 +1,6 @@
 # @coordination/booking
 
-Booking pages for [Daybreak](https://daybreak.coordination.sh) users: a server client for a deployment's Booking API, a proxy handler for your own site, and the booking page as a React component and a custom element.
+Booking pages for [Daybreak](https://daybreak.coordination.inc) users: a server client for a deployment's Booking API, a proxy handler for your own site, and the booking page as a React component and a custom element.
 
 Daybreak's Booking API has no CORS and counts each caller toward a limit, so a browser never calls the deployment. Your server holds a booking key and proxies the page's calls; the page talks only to that proxy.
 
@@ -136,7 +136,7 @@ It draws in a shadow root, so your page's styles don't reach in. Cloudflare's wi
 
 ### On the Daybreak site's proxy
 
-Daybreak's own `daybreak.coordination.sh/api/u/<name>` answers the same routes, and adds an opaque `registration` to each page it answers. The page sends it back beside `turnstileToken` when it books, and the site refuses a booking without the current one with 409 `changed` ("This booking page changed. Reload it to see current times."), so a page left open after the name moved to another host never books with them. The page shows that message and reads the page again past the CDN, so the next press of Book sends the current `registration`. `bookingHandler` adds no `registration` and drops one a page sends.
+Daybreak's own `daybreak.coordination.inc/api/u/<name>` answers the same routes, and adds an opaque `registration` to each page it answers. The page sends it back beside `turnstileToken` when it books, and the site refuses a booking without the current one with 409 `changed` ("This booking page changed. Reload it to see current times."), so a page left open after the name moved to another host never books with them. The page shows that message and reads the page again past the CDN, so the next press of Book sends the current `registration`. `bookingHandler` adds no `registration` and drops one a page sends.
 
 ### Styling
 
