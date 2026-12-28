@@ -182,7 +182,7 @@ describe("booking a link through its proxy", () => {
     const heading = await screen.findByRole("heading", { name: "You're meeting Sam" });
     const ticket = heading.closest("[data-ticket]")!;
     const back = within(ticket as HTMLElement).getByRole("link", { name: "Made with Daybreak" });
-    expect(back.getAttribute("href")).toBe("https://daybreak.coordination.sh/");
+    expect(back.getAttribute("href")).toBe("https://daybreak.coordination.inc/");
     expect(back.getAttribute("target")).toBe("_blank");
     expect(back.textContent).toBe("daybreak");
     expect(ticket.textContent).not.toContain("example.com/u/sam");
