@@ -380,7 +380,7 @@
             }
           },
           "400": {
-            "description": "A field is missing or doesn't read, or the request ID was used for another booking.",
+            "description": "A field is missing or doesn't read, or the request ID was used for another link or email.",
             "content": {
               "application/json": {
                 "schema": {
@@ -440,31 +440,62 @@
             }
           },
           "409": {
-            "description": "The time isn't open anymore. Pick another.",
+            "description": "The time isn't open anymore. Pick another. Or: The link meets somewhere other than `shownCall`. Nothing was booked. Show the booker `call`, then send the booking again with it as `shownCall`.",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "required": [
-                    "error"
-                  ],
-                  "properties": {
-                    "error": {
+                  "oneOf": [
+                    {
                       "type": "object",
                       "required": [
-                        "code",
-                        "message"
+                        "error"
                       ],
                       "properties": {
-                        "code": {
-                          "const": "taken"
-                        },
-                        "message": {
-                          "type": "string"
+                        "error": {
+                          "type": "object",
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "properties": {
+                            "code": {
+                              "const": "taken"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "error"
+                      ],
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "required": [
+                            "code",
+                            "message",
+                            "call"
+                          ],
+                          "properties": {
+                            "code": {
+                              "const": "place_changed"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "call": {
+                              "$ref": "#/components/schemas/Call"
+                            }
+                          }
                         }
                       }
                     }
-                  }
+                  ]
                 }
               }
             }
@@ -655,23 +686,27 @@
             "type": "number"
           },
           "call": {
-            "type": "object",
-            "required": [
-              "kind"
-            ],
-            "description": "Where it meets. A place's `location` shows; a call link's address reaches only the invite.",
-            "properties": {
-              "kind": {
-                "enum": [
-                  "meet",
-                  "link",
-                  "place"
-                ]
-              },
-              "location": {
-                "type": "string"
-              }
-            }
+            "$ref": "#/components/schemas/Call"
+          }
+        }
+      },
+      "Call": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "description": "Where a link meets. A place's `location` shows; a call link's address reaches only the invite.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "meet",
+              "link",
+              "place"
+            ]
+          },
+          "location": {
+            "type": "string",
+            "description": "Up to 300 characters, only for a `place`."
           }
         }
       },
@@ -773,7 +808,7 @@
           },
           "name": {
             "type": "string",
-            "description": "Up to 100 characters, never a web address: a scheme is refused, and a space follows each dot a letter follows, so \"St.John\" is saved as \"St. John\". A guest's name likewise. The booker's never holds HTML."
+            "description": "Up to 100 characters, never a web address: a scheme is refused, and a space follows each dot a non-space follows, so \"St.John\" is saved as \"St. John\". A guest's name likewise, and neither holds HTML."
           },
           "email": {
             "type": "string"
@@ -807,11 +842,15 @@
                 }
               }
             },
-            "description": "Up to 5, each invited too."
+            "description": "Up to 5, each invited too. One whose address reaches the booker's or another guest's inbox, such as the same address with a `+tag`, is left out."
           },
           "meetingName": {
             "type": "string",
-            "description": "Up to 40 characters, which the event's title leads with."
+            "description": "Up to 40 characters, never a web address or HTML, which the event's title leads with."
+          },
+          "shownCall": {
+            "$ref": "#/components/schemas/Call",
+            "description": "The page's `link.call`, as the booker saw it. When the link meets somewhere else now, the booking is refused with `place_changed` instead of made there. Without it, the booking gets the link's place as it is."
           },
           "requestId": {
             "type": "string",

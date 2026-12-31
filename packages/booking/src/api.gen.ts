@@ -96,12 +96,14 @@ export interface components {
             /** @description Minutes. */
             lengths: number[];
             defaultLength: number;
-            /** @description Where it meets. A place's `location` shows; a call link's address reaches only the invite. */
-            call: {
-                /** @enum {unknown} */
-                kind: "meet" | "link" | "place";
-                location?: string;
-            };
+            call: components["schemas"]["Call"];
+        };
+        /** @description Where a link meets. A place's `location` shows; a call link's address reaches only the invite. */
+        Call: {
+            /** @enum {unknown} */
+            kind: "meet" | "link" | "place";
+            /** @description Up to 300 characters, only for a `place`. */
+            location?: string;
         };
         Page: {
             link: components["schemas"]["Link"];
@@ -131,7 +133,7 @@ export interface components {
             start: number;
             /** @description Minutes, one of the link's lengths. */
             length: number;
-            /** @description Up to 100 characters, never a web address: a scheme is refused, and a space follows each dot a letter follows, so "St.John" is saved as "St. John". A guest's name likewise. The booker's never holds HTML. */
+            /** @description Up to 100 characters, never a web address: a scheme is refused, and a space follows each dot a non-space follows, so "St.John" is saved as "St. John". A guest's name likewise, and neither holds HTML. */
             name: string;
             email: string;
             /** @description What it's about, one line of up to 200 characters, never a web address or HTML. */
@@ -140,14 +142,16 @@ export interface components {
             linkedin?: string;
             /** @description With + and the country code outside the US. */
             phone?: string;
-            /** @description Up to 5, each invited too. */
+            /** @description Up to 5, each invited too. One whose address reaches the booker's or another guest's inbox, such as the same address with a `+tag`, is left out. */
             guests?: {
                 email: string;
                 /** @description Up to 100 characters, never a web address, its dots spaced as the booker's name's are. */
                 name?: string;
             }[];
-            /** @description Up to 40 characters, which the event's title leads with. */
+            /** @description Up to 40 characters, never a web address or HTML, which the event's title leads with. */
             meetingName?: string;
+            /** @description The page's `link.call`, as the booker saw it. When the link meets somewhere else now, the booking is refused with `place_changed` instead of made there. Without it, the booking gets the link's place as it is. */
+            shownCall?: components["schemas"]["Call"];
             /** @description The booker's own ID for this booking, the same on a retry, which then answers the first booking. */
             requestId?: string;
         };
@@ -384,7 +388,7 @@ export interface operations {
                     "application/json": components["schemas"]["Booked"];
                 };
             };
-            /** @description A field is missing or doesn't read, or the request ID was used for another booking. */
+            /** @description A field is missing or doesn't read, or the request ID was used for another link or email. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -414,7 +418,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description The time isn't open anymore. Pick another. */
+            /** @description The time isn't open anymore. Pick another. Or: The link meets somewhere other than `shownCall`. Nothing was booked. Show the booker `call`, then send the booking again with it as `shownCall`. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -425,6 +429,13 @@ export interface operations {
                             /** @constant */
                             code: "taken";
                             message: string;
+                        };
+                    } | {
+                        error: {
+                            /** @constant */
+                            code: "place_changed";
+                            message: string;
+                            call: components["schemas"]["Call"];
                         };
                     };
                 };

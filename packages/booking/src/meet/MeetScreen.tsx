@@ -115,6 +115,7 @@ function MeetOpen({
   // it's picked as the page first draws, before MeetTitle starts it.
   const [intro] = useState(takeIntro);
   const title = page.link.title;
+  const [call, setCall] = useState(page.link.call);
   const length = page.link.lengths.length === 1 ? page.link.lengths[0]! : null;
 
   return (
@@ -149,12 +150,12 @@ function MeetOpen({
                 <span aria-hidden> · </span>
               </>
             )}
-            {callLabel(page.link.call)}
+            {callLabel(call)}
           </p>
         </header>
 
         <section aria-label="Pick a time">
-          <MeetBooking slug={slug} initial={page} turnstileSiteKey={turnstileSiteKey} />
+          <MeetBooking slug={slug} initial={page} turnstileSiteKey={turnstileSiteKey} onCall={setCall} />
         </section>
       </main>
     </div>

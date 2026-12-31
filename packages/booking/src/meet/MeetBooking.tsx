@@ -28,6 +28,7 @@ import {
 import { flushSync } from "react-dom";
 
 import {
+  type BookingCall,
   type BookingDay,
   type BookingPage,
   PHONE_DAYS,
@@ -350,7 +351,7 @@ function firstBest(initial: BookingPage): Selected | null {
 
 /** A request Google hasn't confirmed, with the Day its time was picked on. */
 type Unconfirmed = {
-  request: BookingFields & { requestId: string };
+  request: BookingFields & { requestId: string; shownCall: BookingCall };
   day: BookingDay;
 };
 
@@ -358,10 +359,13 @@ export function MeetBooking({
   slug,
   initial,
   turnstileSiteKey,
+  onCall,
 }: {
   slug: string;
   initial: BookingPage;
   turnstileSiteKey?: string;
+  /** Hears where the link meets when that changes, for the page's heading. */
+  onCall?: (call: BookingCall) => void;
 }) {
   const hostZone = initial.timeZone;
   const bookerZone = useBookerZone() ?? hostZone;
@@ -413,6 +417,22 @@ export function MeetBooking({
     // The lengths are the ones the page opened with.
     link = { ...page.link, lengths: initial.link.lengths };
   }
+  // Where a refused booking said the link meets now, until a later read says.
+  const [movedTo, setMovedTo] = useState<{
+    call: BookingCall;
+    from: string;
+  } | null>(null);
+  const readCall = JSON.stringify([link.call.kind, link.call.location]);
+  const call = movedTo?.from === readCall ? movedTo.call : link.call;
+  // A read that says anything else is newer, and the place may change back.
+  if (movedTo !== null && movedTo.from !== readCall) setMovedTo(null);
+  const { kind: callKind, location: callLocation } = call;
+  useEffect(() => {
+    onCall?.({
+      kind: callKind,
+      ...(callLocation === undefined ? {} : { location: callLocation }),
+    });
+  }, [onCall, callKind, callLocation]);
   const loaded = [...known.values()].sort((a, b) =>
     a.day < b.day ? -1 : a.day > b.day ? 1 : 0,
   );
@@ -490,6 +510,8 @@ export function MeetBooking({
     booked: Booked;
     email: string;
     guests: number;
+    /** Where it was booked, which the link may have moved from since. */
+    call: BookingCall;
     from: Handoff | null;
   } | null>(null);
   useLayoutEffect(() => {
@@ -672,7 +694,14 @@ export function MeetBooking({
     let request = askingAgain?.request;
     if (request === undefined) {
       attempt.current = attemptFor(attempt.current, attemptKey(typed));
-      request = { ...typed, requestId: attempt.current.requestId };
+      // As the form showed it, so nobody is booked at a place they didn't see.
+      const shownCall = attempt.current.shownCall ?? call;
+      attempt.current = { ...attempt.current, shownCall };
+      request = {
+        ...typed,
+        shownCall,
+        requestId: attempt.current.requestId,
+      };
     }
     let answer: BookResult;
     try {
@@ -694,7 +723,12 @@ export function MeetBooking({
     // check, says nothing new of a request already unconfirmed, and none
     // says anything of another request.
     const others = unconfirmed.filter((u) => u.request.requestId !== requestId);
-    if (answer.ok || answer.code === "taken" || answer.code === "closed")
+    if (
+      answer.ok ||
+      answer.code === "taken" ||
+      answer.code === "closed" ||
+      answer.code === "place_changed"
+    )
       setUnconfirmed(others);
     else if (answer.code === "pending" && selected && !askingAgain)
       setUnconfirmed([...others, { request, day: selected.day }]);
@@ -724,6 +758,7 @@ export function MeetBooking({
           booked: answer.booked,
           email: request.email,
           guests: request.guests?.length ?? 0,
+          call: request.shownCall,
           from:
             centre || seeds.length
               ? { ...(centre ?? { x: innerWidth / 2, y: innerHeight }), seeds }
@@ -737,6 +772,13 @@ export function MeetBooking({
     // The deployment keeps refusing a request it refused, and booked nothing
     // for it, so the next press is a new one.
     if (answer.code === "closed") attempt.current = null;
+    if (answer.code === "place_changed") {
+      setMovedTo({ call: answer.call, from: readCall });
+      // Nothing was booked, so the same attempt may go to the new place.
+      if (attempt.current?.requestId === requestId)
+        attempt.current = { ...attempt.current, shownCall: answer.call };
+      void invalidate();
+    }
     if (recoveryFor(answer.code) === "repick") {
       attempt.current = null;
       // Back to a time that may still be theirs, if there is one.
@@ -774,7 +816,7 @@ export function MeetBooking({
         host={host}
         hostZone={hostZone}
         bookerZone={bookerZone}
-        call={link.call}
+        call={booked.call}
         headingRef={bookedHeading}
         onAnother={reset}
       />
@@ -831,7 +873,7 @@ export function MeetBooking({
   const needsToken = Boolean(turnstileSiteKey);
   const canBook =
     selection !== null && !book.isPending && (!needsToken || token !== null);
-  const CallIcon = link.call.kind === "place" ? MapPinIcon : VideoCameraIcon;
+  const CallIcon = call.kind === "place" ? MapPinIcon : VideoCameraIcon;
   const firstName = shortName(fields.name.trim().split(/\s+/)[0] ?? "");
   const named = !!firstName && LOOKS_LIKE_EMAIL.test(fields.email.trim());
   // The invite's title as Daybreak will make it: the people, or the name
@@ -1331,7 +1373,7 @@ export function MeetBooking({
       >
         <CallIcon size={16} aria-hidden className="shrink-0" />
         <span className="flex min-w-0 items-baseline">
-          <span className="shrink-0">{callLabel(link.call)}</span>
+          <span className="shrink-0">{callLabel(call)}</span>
           {/* The invite's name, as the booking will title it, once
             there's a name and an email to send it to. A long first name
             ends in an ellipsis, short of the host's. */}

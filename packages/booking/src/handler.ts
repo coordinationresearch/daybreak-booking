@@ -1,5 +1,5 @@
 import { type RawAnswer, assertServer, createClient } from "./client.js";
-import { DAY_PATTERN, REQUEST_ID, SLUG_PATTERN } from "./types.js";
+import { callOf, DAY_PATTERN, REQUEST_ID, SLUG_PATTERN } from "./types.js";
 
 /**
  * The proxy a booking page calls: a `(Request) => Response` that any
@@ -18,7 +18,8 @@ import { DAY_PATTERN, REQUEST_ID, SLUG_PATTERN } from "./types.js";
  *   Daybreak site's proxy reads and this one doesn't) before forwarding.
  * Refusals answer `{ error: { code, message } }`: the deployment's own, with
  * the `requestId` to ask again with on a 500 `pending` (Google hasn't
- * confirmed the booking yet), or
+ * confirmed the booking yet) and the `call` the link meets at now on a 409
+ * `place_changed`, or
  * 403 `forbidden` for a failed person check, 415 `invalid` for a body that
  * isn't JSON, and 502 `unavailable` when the deployment didn't answer.
  */
@@ -241,11 +242,13 @@ async function verifyTurnstile(
   }
 }
 
-/** The deployment's refusal, rebuilt from its code and message alone, and a `pending` booking's request ID, or 502 `unavailable` for anything else. */
+/** The deployment's refusal, rebuilt from its code and message alone, a `pending` booking's request ID, and `place_changed`'s place, or 502 `unavailable` for anything else. */
 function passRefusal({ status, body }: RawAnswer): Response {
   const error = isObject(body) && isObject(body.error) ? body.error : null;
   if (status >= 400 && status < 500 && error && typeof error.code === "string") {
     const message = typeof error.message === "string" ? error.message : error.code;
+    const call = error.code === "place_changed" ? callOf(error.call) : null;
+    if (call) return json(status, { error: { code: error.code, message, call } }, "no-store");
     return refuse(status, error.code, message);
   }
   if (status === 503 && error && typeof error.code === "string") {

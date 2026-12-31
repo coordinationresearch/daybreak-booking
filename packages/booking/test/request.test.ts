@@ -170,6 +170,21 @@ describe("page helpers", () => {
   });
 });
 
+describe("a changed place", () => {
+  it("reads where the link meets now, and lets the booker send again", () => {
+    const call = { kind: "place", location: "40 Sample Avenue" } as const;
+    expect(readBookingAnswer(409, { error: { code: "place_changed", message: "x", call } })).toEqual({ ok: false, code: "place_changed", message: MESSAGES.placeChanged, call });
+    expect(readBookingAnswer(409, { error: { code: "place_changed", message: "x", call: { kind: "link", url: "https://example.com" } } })).toMatchObject({ call: { kind: "link" } });
+    expect(recoveryFor("place_changed")).toBe("fix");
+  });
+
+  it("asks for a reload when the answer has no place it can show", () => {
+    for (const call of [undefined, null, "Meet", { kind: "boat" }, { kind: "place" }, { kind: "place", location: " " }]) {
+      expect(readBookingAnswer(409, { error: { code: "place_changed", message: "x", call } })).toEqual({ ok: false, code: "changed", message: MESSAGES.changed });
+    }
+  });
+});
+
 describe("a changed page", () => {
   it("reads the site's 409 `changed` in its words, and reloads, apart from a taken time", () => {
     const message = "This booking page changed. Reload it to see current times.";

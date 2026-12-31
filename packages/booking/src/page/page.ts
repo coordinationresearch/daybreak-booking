@@ -1,6 +1,6 @@
 import type { BookingLink, BookingPage } from "../types";
 
-export type { BookingDay, BookingPage, Span } from "../types";
+export type { BookingCall, BookingDay, BookingPage, Span } from "../types";
 
 /** `date` moved by `days` calendar days. */
 export function addDays(date: string, days: number): string {

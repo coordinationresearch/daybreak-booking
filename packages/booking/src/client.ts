@@ -3,6 +3,8 @@ import {
   type BookingPage,
   type BookingRequest,
   type Booked,
+  type BookingCall,
+  callOf,
   DAY_PATTERN,
   REQUEST_ID,
 } from "./types.js";
@@ -35,12 +37,15 @@ export class BookingError extends Error {
   readonly code: string;
   /** With `pending`, the request ID to send the same booking again with, the caller's own or the one the deployment made. */
   readonly requestId?: string;
-  constructor(status: number, code: string, message: string, requestId?: string) {
+  /** Where the link meets now, on a `place_changed`: show it, then book again with it as `shownCall`. */
+  readonly call?: BookingCall;
+  constructor(status: number, code: string, message: string, more: { requestId?: string; call?: BookingCall } = {}) {
     super(message);
     this.name = "BookingError";
     this.status = status;
     this.code = code;
-    if (requestId !== undefined) this.requestId = requestId;
+    if (more.requestId !== undefined) this.requestId = more.requestId;
+    if (more.call !== undefined) this.call = more.call;
   }
 }
 
@@ -164,11 +169,12 @@ function isObjectWith<T>(field: string) {
 export function errorFrom(status: number, body: unknown): BookingError {
   const error =
     typeof body === "object" && body !== null && "error" in body && typeof body.error === "object" && body.error !== null
-      ? (body.error as { code?: unknown; message?: unknown; requestId?: unknown })
+      ? (body.error as { code?: unknown; message?: unknown; requestId?: unknown; call?: unknown })
       : null;
   if (status >= 400 && error && typeof error.code === "string") {
     const requestId = typeof error.requestId === "string" && REQUEST_ID.test(error.requestId) ? error.requestId : undefined;
-    return new BookingError(status, error.code, typeof error.message === "string" ? error.message : error.code, requestId);
+    const call = error.code === "place_changed" ? callOf(error.call) ?? undefined : undefined;
+    return new BookingError(status, error.code, typeof error.message === "string" ? error.message : error.code, { requestId, call });
   }
   return new BookingError(status === 0 ? 502 : status, "unavailable", "The deployment didn't answer.");
 }

@@ -804,6 +804,70 @@ describe("booking on /meet", () => {
     expect(await screen.findByRole("heading", { name: "You're meeting Sam" })).toBeTruthy();
     expect(sent()[1]!.requestId).toMatch(REQUEST_ID);
     expect(sent()[1]!.requestId).not.toBe(sent()[0]!.requestId);
+
+  it("shows where the link meets now when that changed, keeps the form, and books there on the next press", async () => {
+    const before = { kind: "place" as const, location: "12 Example Street" };
+    const after = { kind: "place" as const, location: "40 Sample Avenue" };
+    mocks.mutateAsync
+      .mockResolvedValueOnce({ ok: false, code: "place_changed", message: MESSAGES.placeChanged, call: after })
+      .mockResolvedValueOnce({ ok: true, booked: { start: at(11), end: at(11, 30), title: "Ana 🤝 Sam" } });
+    const heard = vi.fn();
+    render(<MeetBooking slug="meet" initial={{ ...PAGE, link: { ...PAGE.link, call: before } }} onCall={heard} />);
+    const user = await fillForm();
+    expect(screen.getByText("12 Example Street")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(MESSAGES.placeChanged);
+    // The new place replaces the old one, though this page's read still says the old, and the time and fields stay.
+    expect(screen.getByText("40 Sample Avenue")).toBeTruthy();
+    expect(screen.queryByText("12 Example Street")).toBeNull();
+    expect(heard).toHaveBeenLastCalledWith(after);
+    expect(mocks.invalidate).toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(2));
+    const [first, second] = mocks.mutateAsync.mock.calls.map((call) => call[0] as Record<string, unknown>);
+    expect(first).toMatchObject({ shownCall: before });
+    expect(second).toEqual({ ...first, shownCall: after });
+    expect(await screen.findByText(/40 Sample Avenue/)).toBeTruthy();
+  });
+
+  const OLD = { kind: "place" as const, location: "12 Example Street" };
+  const NEW = { kind: "place" as const, location: "40 Sample Avenue" };
+  const meetingAt = (call: typeof OLD) => ({ ...PAGE, link: { ...PAGE.link, call } });
+
+  it.each([
+    ["was lost", () => mocks.mutateAsync.mockRejectedValueOnce(new Error("network")), "Try again"],
+    ["said Google hadn't confirmed it", () => mocks.mutateAsync.mockResolvedValueOnce(pending), "Check again"],
+  ])("confirms the place a booking was made at when its first answer %s and the page moved on since", async (_, first, again) => {
+    first();
+    mocks.mutateAsync.mockResolvedValueOnce({ ok: true, booked: { start: at(11), end: at(11, 30), title: "Ana 🤝 Sam" } });
+    const { rerender } = render(<MeetBooking slug="meet" initial={meetingAt(OLD)} />);
+    const user = await fillForm();
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    const button = await screen.findByRole("button", { name: again });
+    mocks.query.mockReturnValue({ status: "open", page: meetingAt(NEW) });
+    rerender(<MeetBooking slug="meet" initial={meetingAt(OLD)} />);
+    expect(screen.getByText("40 Sample Avenue")).toBeTruthy();
+    await user.click(button);
+    expect(await screen.findByRole("heading", { name: "You're meeting Sam" })).toBeTruthy();
+    // The first request may be the one that booked, at the place it was sent with.
+    expect(sent()[1]).toEqual(sent()[0]);
+    expect(sent()[0]).toMatchObject({ shownCall: OLD });
+    expect(screen.getByText(/12 Example Street/)).toBeTruthy();
+    expect(screen.queryByText(/40 Sample Avenue/)).toBeNull();
+  });
+
+  it("shows the old place again once the link moved there and back", async () => {
+    mocks.mutateAsync.mockResolvedValueOnce({ ok: false, code: "place_changed", message: MESSAGES.placeChanged, call: NEW });
+    const { rerender } = render(<MeetBooking slug="meet" initial={meetingAt(OLD)} />);
+    const user = await fillForm();
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    expect(await screen.findByText("40 Sample Avenue")).toBeTruthy();
+    for (const call of [NEW, OLD]) {
+      mocks.query.mockReturnValue({ status: "open", page: meetingAt(call) });
+      rerender(<MeetBooking slug="meet" initial={meetingAt(OLD)} />);
+      expect(screen.getByText(call.location)).toBeTruthy();
+    }
+    expect(screen.queryByText("40 Sample Avenue")).toBeNull();
   });
 
   it("retries a dropped request with the same request ID, then confirms", async () => {

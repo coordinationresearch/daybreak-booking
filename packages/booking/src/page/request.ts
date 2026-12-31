@@ -3,7 +3,7 @@
  * means for the page.
  */
 
-import { type Booked, REQUEST_ID } from "../types.js";
+import { type Booked, type BookingCall, callOf, REQUEST_ID } from "../types.js";
 
 export { REQUEST_ID };
 
@@ -23,7 +23,16 @@ export function makeRequestId(
     .join("");
 }
 
-export type Attempt = { key: string; requestId: string };
+export type Attempt = {
+  key: string;
+  requestId: string;
+  /**
+   * Where the page said they'd meet when this was first sent, sent again
+   * with it: an answer that got lost may have booked that place, whatever
+   * the page shows since.
+   */
+  shownCall?: BookingCall;
+};
 
 /**
  * The attempt a submit belongs to. Sending the same slot and fields again,
@@ -125,18 +134,22 @@ export type BookingErrorCode =
   | "challenge"
   /** The Daybreak site's proxy: the page was loaded for another deployment than the name answers with now (409 `changed`). */
   | "changed"
+  /** The link meets somewhere other than the page showed. Nothing was booked. */
+  | "place_changed"
   /** Daybreak couldn't be reached or answered something unexpected. */
   | "unavailable";
 
 export type BookResult =
   | { ok: true; booked: Booked }
-  | { ok: false; code: BookingErrorCode; message: string };
+  | { ok: false; code: Exclude<BookingErrorCode, "place_changed">; message: string }
+  /** `call` is where the link meets now, which the page shows before it sends the booking again. */
+  | { ok: false; code: "place_changed"; message: string; call: BookingCall };
 
 /** What the page does after a failed booking. */
 export type Recovery =
   /** Refresh the Days, clear the time, and ask for another. */
   | "repick"
-  /** Let the booker fix a field and send again. */
+  /** Let the booker fix a field, or read what changed, and send again. */
   | "fix"
   /** Send the same attempt again, with the same request ID. */
   | "retry"
@@ -151,6 +164,7 @@ export function recoveryFor(code: BookingErrorCode): Recovery {
       return "repick";
     case "invalid":
     case "challenge":
+    case "place_changed":
       return "fix";
     case "unavailable":
     case "pending":
@@ -172,6 +186,7 @@ export const MESSAGES = {
   challenge: "The check that you're a person didn't go through. Try it again.",
   pending: "Google hasn't confirmed this time yet. Check again, or watch for the invite by email.",
   unavailable: "Couldn't reach the calendar. Try again.",
+  placeChanged: "Where you'll meet has changed since you opened this page. Check it, then book again.",
   changed: "This booking page changed. Reload it to see current times.",
 } as const;
 
@@ -197,7 +212,7 @@ export function readBookingAnswer(status: number, body: unknown): BookResult {
   }
   const error =
     "error" in object && typeof object.error === "object" && object.error
-      ? (object.error as { code?: unknown; message?: unknown })
+      ? (object.error as { code?: unknown; message?: unknown; call?: unknown })
       : {};
   switch (status) {
     case 400:
@@ -214,6 +229,13 @@ export function readBookingAnswer(status: number, body: unknown): BookResult {
     case 404:
       return { ok: false, code: "not_found", message: MESSAGES.notFound };
     case 409:
+      if (error.code === "place_changed") {
+        const call = callOf(error.call);
+        // With no place to show, the page has to be read again.
+        return call
+          ? { ok: false, code: "place_changed", message: MESSAGES.placeChanged, call }
+          : { ok: false, code: "changed", message: MESSAGES.changed };
+      }
       if (error.code === "changed") {
         return {
           ok: false,

@@ -5,6 +5,7 @@ export type { HandlerOptions } from "./handler.js";
 export { BOOKING_ERRORS } from "./types.js";
 export type {
   Booked,
+  BookingCall,
   BookingDay,
   BookingErrorBody,
   BookingErrorCode,

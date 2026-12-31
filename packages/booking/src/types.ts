@@ -8,6 +8,8 @@ export type BookingIndex = Schemas["Index"];
 export type ListedLink = Schemas["ListedLink"];
 /** A link as its page describes it. */
 export type BookingLink = Schemas["Link"];
+/** Where a link meets, as its page shows it. */
+export type BookingCall = BookingLink["call"];
 /** A link's page: its words, the host's time zone, each Day's open time, and the starts best for the host. */
 export type BookingPage = Schemas["Page"];
 export type BookingDay = BookingPage["days"][number];
@@ -23,6 +25,7 @@ export const BOOKING_ERRORS = {
   unauthenticated: 401,
   not_found: 404,
   taken: 409,
+  place_changed: 409,
   too_many: 429,
   closed: 503,
   /** Google hasn't confirmed the booking yet: send the same request again, with the same `requestId`. */
@@ -32,8 +35,17 @@ export const BOOKING_ERRORS = {
 /** A code from the deployment, or one a proxy adds: `forbidden` (the person check) and `unavailable` (the deployment didn't answer). */
 export type BookingErrorCode = keyof typeof BOOKING_ERRORS | "forbidden" | "unavailable";
 
-/** Every error's body: `{ error: { code, message } }`, and with `pending` the `requestId` to ask again with. */
-export type BookingErrorBody = { error: { code: string; message: string; requestId?: string } };
+/** Every error's body: `{ error: { code, message } }`, with `pending` the `requestId` to ask again with, and with `place_changed` where the link meets now. */
+export type BookingErrorBody = { error: { code: string; message: string; requestId?: string; call?: BookingCall } };
+
+/** The place a `place_changed` refusal gives, or null when it gives none this version can show. */
+export function callOf(value: unknown): BookingCall | null {
+  if (typeof value !== "object" || value === null || !("kind" in value)) return null;
+  const { kind } = value;
+  if (kind === "meet" || kind === "link") return { kind };
+  const location = "location" in value ? value.location : undefined;
+  return kind === "place" && typeof location === "string" && location.trim() !== "" ? { kind, location } : null;
+}
 
 export const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 export const SLUG_PATTERN = /^[a-z0-9-]{1,64}$/;
