@@ -804,6 +804,7 @@ describe("booking on /meet", () => {
     expect(await screen.findByRole("heading", { name: "You're meeting Sam" })).toBeTruthy();
     expect(sent()[1]!.requestId).toMatch(REQUEST_ID);
     expect(sent()[1]!.requestId).not.toBe(sent()[0]!.requestId);
+  });
 
   it("shows where the link meets now when that changed, keeps the form, and books there on the next press", async () => {
     const before = { kind: "place" as const, location: "12 Example Street" };
