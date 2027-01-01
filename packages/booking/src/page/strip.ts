@@ -1,6 +1,6 @@
 import type { BookingDay } from "../types";
 import { daysBetween } from "./page";
-import { minutesIntoDate, zonedDate, zonedTime } from "./zones";
+import { hourLabel, minutesIntoDate, offsetMinutes, zonedDate, zonedTime } from "./zones";
 
 /**
  * The week strip's vertical axis: the host's wall clock on each Day, so 9
@@ -54,4 +54,31 @@ export function axisHours(bounds: { start: number; end: number }): number[] {
     hours.push(minute);
   }
   return hours;
+}
+
+/** How far the booker's clock runs ahead of the host's at `ms`, in minutes. */
+export function clockShift(ms: number, hostZone: string, bookerZone: string): number {
+  return offsetMinutes(ms, bookerZone) - offsetMinutes(ms, hostZone);
+}
+
+/**
+ * What to say of a Day whose booker's hours aren't the rail's, which are
+ * `shift` ahead of the host's all the way down: "1h earlier", or "1h later
+ * from 5a" where the clock changes among the Day's hours. Null where the
+ * rail is right. `hours` are the axis's, in the host's minutes.
+ */
+export function shiftNote(
+  day: string,
+  hours: number[],
+  shift: number,
+  hostZone: string,
+  bookerZone: string,
+): string | null {
+  const off = (minute: number) => clockShift(momentOnDay(day, minute, hostZone), hostZone, bookerZone) - shift;
+  const from = hours.findIndex((minute) => off(minute) !== 0);
+  if (from < 0) return null;
+  const by = off(hours[from]!);
+  const [h, m] = [Math.floor(Math.abs(by) / 60), Math.abs(by) % 60];
+  const note = `${h ? `${h}h` : ""}${m ? `${m}m` : ""} ${by > 0 ? "later" : "earlier"}`;
+  return from === 0 ? note : `${note} from ${hourLabel(momentOnDay(day, hours[from]!, hostZone), bookerZone)}`;
 }

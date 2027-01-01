@@ -1152,6 +1152,30 @@ describe("the week strip from the keyboard", () => {
   });
 });
 
+describe("the hours beside the Days across a clock change", () => {
+  afterEach(cleanup);
+
+  const strip = (bookerZone: string, compact = false) => {
+    const days = ["2026-10-23", "2026-10-26"].map((day) => ({ day, open: [{ start: at(9, 0, day), end: at(12, 0, day) }] }));
+    const { container } = render(
+      <WeekStrip days={days} compact={compact} hostZone={PT} bookerZone={bookerZone} host="Sam" length={30} selection={null} suggestions={[]} onSelect={() => undefined} onConfirm={() => undefined} />,
+    );
+    return [...container.querySelectorAll("[data-heading]")].map((heading) => heading.textContent);
+  };
+
+  it.each([false, true])("says which Day's hours aren't the rail's (phone: %s)", (compact) => {
+    // London falls back on the 25th, Los Angeles not until November.
+    const [friday, monday] = strip("Europe/London", compact);
+    expect(friday).toBe("FriOct 23rd");
+    expect(monday).toBe("MonOct 26th1h earlier for you");
+    expect(byWholeText("6p")).toBeTruthy();
+  });
+
+  it("says nothing where the two clocks keep their distance", () => {
+    expect(strip("America/New_York")).toEqual(["FriOct 23rd", "MonOct 26th"]);
+  });
+});
+
 describe("the phone's grid by touch", () => {
   // jsdom has no layout or PointerEvent: each Day is a 100px column from the
   // left, its top at 0, and a minute is a pixel down from 9:00 PT.

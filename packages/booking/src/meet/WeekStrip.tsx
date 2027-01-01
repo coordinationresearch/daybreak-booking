@@ -27,8 +27,10 @@ import {
 import {
   axisBounds,
   axisHours,
+  clockShift,
   minuteOnDay,
   momentOnDay,
+  shiftNote,
 } from "~/lib/booking/strip";
 import {
   bareClockLabel,
@@ -311,6 +313,9 @@ export function WeekStrip({
   const referenceMoment = momentOnDay(reference, bounds.start, hostZone);
   const twoClocks = !sameClock(referenceMoment, hostZone, bookerZone);
   const hostRail = twoClocks && !compact;
+  // The booker's rail reads as on the first Day shown. A Day past a clock
+  // change that moves only one of the two says how its hours differ.
+  const railShift = clockShift(referenceMoment, hostZone, bookerZone);
 
   // When the Days step, the panel and its lines hold still and each Day's
   // contents arrive from the side they came from, one column after the
@@ -948,6 +953,12 @@ export function WeekStrip({
       open.length > 0
         ? zonedDate((open[0]!.start + open.at(-1)!.end) / 2, bookerZone)
         : day;
+    const shifted =
+      bookableSpans(open, length).length > 0 &&
+      shiftNote(day, hours, railShift, hostZone, bookerZone);
+    const forYou = [bookerDate !== day && weekdayLabel(bookerDate), shifted]
+      .filter(Boolean)
+      .join(", ");
     return (
       <div
         key={day}
@@ -973,9 +984,10 @@ export function WeekStrip({
             <DateText text={dateLabel(day)} />
           </div>
         </div>
-        {bookerDate !== day && (
-          <div className={cn(styles.secondary, "truncate text-[11px]")}>
-            {weekdayLabel(bookerDate)} for you
+        {/* Whole on a narrow Day too, over two lines. */}
+        {forYou && (
+          <div className={cn(styles.secondary, "text-balance text-[11px] leading-tight")}>
+            {forYou} for you
           </div>
         )}
       </div>
@@ -1130,7 +1142,7 @@ export function WeekStrip({
   };
 
   const bookerHour = (minute: number) =>
-    hourLabel(momentOnDay(reference, minute, hostZone), bookerZone);
+    hourLabel((minute + railShift) * MINUTE, "UTC");
 
   return (
     <TooltipProvider delayDuration={150} skipDelayDuration={300}>
