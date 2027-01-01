@@ -254,6 +254,36 @@ describe("a person check that can't load", () => {
   });
 });
 
+it("asks after a lost booking with a person check of its own", async () => {
+  const proxy = fakeProxy();
+  let n = 0;
+  let pass: (token: string) => void = () => undefined;
+  window.turnstile = {
+    render: (_, options) => {
+      pass = options.callback;
+      pass(`pass ${++n}`);
+      return "widget-1";
+    },
+    reset: () => void setTimeout(() => pass(`pass ${++n}`), 20),
+    remove: vi.fn(),
+  };
+  try {
+    proxy.answers.push(new Error("network"), json(409, { error: { code: "taken", message: "Taken." } }), json(200, BOOKED));
+    render(<DaybreakBooking api="/api/booking" slug="meet" initial={PAGE} turnstileSiteKey="example-site-key" fetch={proxy.fetch} />);
+    const user = await fillForm();
+    await user.click(book());
+    await screen.findByRole("button", { name: "Try again" });
+    await user.type(screen.getByLabelText(/^What it's about/), "Planning");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "You're meeting Sam" })).toBeTruthy();
+    expect(proxy.posts.map((post) => post.body.turnstileToken)).toEqual(["pass 1", "pass 2", "pass 3"]);
+    expect(proxy.posts[2]!.body.requestId).toBe(proxy.posts[0]!.body.requestId);
+  } finally {
+    cleanup();
+    delete window.turnstile;
+  }
+}, 15_000);
+
 describe("the list of links", () => {
   afterEach(cleanup);
 

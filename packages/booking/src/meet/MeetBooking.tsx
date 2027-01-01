@@ -349,11 +349,14 @@ function firstBest(initial: BookingPage): Selected | null {
   return start !== undefined && day ? { start, day } : null;
 }
 
+/** A booking as it was sent. */
+type Sent = BookingFields & { requestId: string; shownCall: BookingCall };
+
 /** A request Google hasn't confirmed, with the Day its time was picked on. */
-type Unconfirmed = {
-  request: BookingFields & { requestId: string; shownCall: BookingCall };
-  day: BookingDay;
-};
+type Unconfirmed = { request: Sent; day: BookingDay };
+
+/** How long a request sent by the page itself waits for a new person check. */
+const TOKEN_WAIT_MS = 15_000;
 
 export function MeetBooking({
   slug,
@@ -497,6 +500,9 @@ export function MeetBooking({
   const phoneField = useRef<HTMLInputElement>(null);
   const addPhoneButton = useRef<HTMLButtonElement>(null);
   const [token, setToken] = useState<string | null>(null);
+  /** The same token, as a request in flight reads it. */
+  const tokenNow = useRef<string | null>(null);
+  const needsToken = Boolean(turnstileSiteKey);
   const [checkFailed, setCheckFailed] = useState(false);
   const checkLine = useRef<HTMLDivElement>(null);
   const [failure, setFailure] = useState<Extract<
@@ -550,10 +556,18 @@ export function MeetBooking({
   // first. Each one's event holds its time, so a new request for that time
   // would be told it's taken.
   const [unconfirmed, setUnconfirmed] = useState<Unconfirmed[]>([]);
+  // The requests whose answer never came, oldest first. Each may have booked
+  // its time or never arrived.
+  const lost = useRef<Sent[]>([]);
   const turnstile = useRef<TurnstileHandle>(null);
+  /** Hears that a token came, while a request waits for one. */
+  const onNextToken = useRef<(() => void) | null>(null);
   const nameField = useRef<HTMLInputElement>(null);
   const bookedHeading = useRef<HTMLHeadingElement>(null);
   const book = useBook(initial);
+  // While a lost request is asked about, between its own sends too.
+  const [asking, setAsking] = useState(false);
+  const isPending = book.isPending || asking;
 
   const suggestions = suggestedFor(
     loaded,
@@ -665,9 +679,82 @@ export function MeetBooking({
     ? `${slotSentence(slot, host)}${best ? ", best" : ""}.`
     : "";
 
+  const send = async (request: Sent): Promise<BookResult> => {
+    let answer: BookResult;
+    try {
+      answer = await book.mutateAsync({
+        slug,
+        ...request,
+        ...(tokenNow.current ? { turnstileToken: tokenNow.current } : {}),
+      });
+    } catch {
+      answer = {
+        ok: false,
+        code: "unavailable",
+        message: MESSAGES.unavailable,
+      };
+    }
+    // A token is good for one request.
+    turnstile.current?.reset();
+    const others = lost.current.filter(
+      (other) => other.requestId !== request.requestId,
+    );
+    if (!answer.ok && answer.code === "unavailable")
+      lost.current = [...others, request];
+    else if (answer.ok || answer.code === "taken" || answer.code === "pending")
+      lost.current = others;
+    return answer;
+  };
+
+  /** Whether the person check has a token, waiting for its next one. */
+  const checked = async () => {
+    if (!needsToken || tokenNow.current) return true;
+    return new Promise<boolean>((resolve) => {
+      const late = window.setTimeout(() => resolve(false), TOKEN_WAIT_MS);
+      onNextToken.current = () => {
+        window.clearTimeout(late);
+        resolve(true);
+      };
+    });
+  };
+
+  /**
+   * What a booking came to, and the request that says so. An earlier one
+   * for the same time whose answer got lost may be what took it, so a
+   * "taken" asks after that one, the latest first, under its own ID, which
+   * never books twice. It's sent only once the time is known to be taken:
+   * the guest has changed what it says since.
+   */
+  const settled = async (
+    request: Sent,
+  ): Promise<{ request: Sent; answer: BookResult }> => {
+    const sameTime = (other: Sent) =>
+      other.start === request.start && other.length === request.length;
+    let answer = await send(request);
+    if (!answer.ok && answer.code === "taken") {
+      setAsking(true);
+      for (const earlier of lost.current.filter(sameTime).reverse()) {
+        answer = (await checked())
+          ? await send(earlier)
+          : {
+              ok: false,
+              code: "unavailable",
+              message: MESSAGES.unavailable,
+            };
+        if (answer.ok || answer.code === "pending") request = earlier;
+        if (answer.ok || answer.code !== "taken") break;
+      }
+      setAsking(false);
+    }
+    // Whatever was lost for this time never arrived.
+    if (answer.ok)
+      lost.current = lost.current.filter((other) => !sameTime(other));
+    return { request, answer };
+  };
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (selection === null || book.isPending) return;
+    if (selection === null || isPending) return;
     const form = event.currentTarget;
     // The phone's Book button docks outside the form (form="…").
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
@@ -693,33 +780,19 @@ export function MeetBooking({
         ? { meetingName: fields.meetingName.replace(/\s+/g, " ").trim() }
         : {}),
     };
-    let request = askingAgain?.request;
-    if (request === undefined) {
+    let sending = askingAgain?.request;
+    if (sending === undefined) {
       attempt.current = attemptFor(attempt.current, attemptKey(typed));
       // As the form showed it, so nobody is booked at a place they didn't see.
       const shownCall = attempt.current.shownCall ?? call;
       attempt.current = { ...attempt.current, shownCall };
-      request = {
+      sending = {
         ...typed,
         shownCall,
         requestId: attempt.current.requestId,
       };
     }
-    let answer: BookResult;
-    try {
-      answer = await book.mutateAsync({
-        slug,
-        ...request,
-        ...(token ? { turnstileToken: token } : {}),
-      });
-    } catch {
-      answer = {
-        ok: false,
-        code: "unavailable",
-        message: MESSAGES.unavailable,
-      };
-    }
-    turnstile.current?.reset();
+    const { request, answer } = await settled(sending);
     const { requestId } = request;
     // Any other answer, such as a dropped connection or a failed person
     // check, says nothing new of a request already unconfirmed, and none
@@ -872,9 +945,8 @@ export function MeetBooking({
   );
   const weekNav = navFor(weekCount, days);
   const daysNav = navFor(phoneCount, phoneDays);
-  const needsToken = Boolean(turnstileSiteKey);
   const canBook =
-    selection !== null && !book.isPending && (!needsToken || token !== null);
+    selection !== null && !isPending && (!needsToken || token !== null);
   const CallIcon = call.kind === "place" ? MapPinIcon : VideoCameraIcon;
   const firstName = shortName(fields.name.trim().split(/\s+/)[0] ?? "");
   const named = !!firstName && LOOKS_LIKE_EMAIL.test(fields.email.trim());
@@ -960,7 +1032,7 @@ export function MeetBooking({
       >
         <ButtonLabel
           state={
-            book.isPending
+            isPending
               ? "Booking..."
               : askingAgain
                 ? "Check again"
@@ -982,7 +1054,7 @@ export function MeetBooking({
         >
           {token === null &&
             selection !== null &&
-            !book.isPending &&
+            !isPending &&
             (checkFailed ? (
               <div className="space-y-1">
                 <Problem>{MESSAGES.checkFailed}</Problem>
@@ -1129,7 +1201,7 @@ export function MeetBooking({
         )}
       </div>
 
-      <fieldset disabled={book.isPending} className="space-y-3">
+      <fieldset disabled={isPending} className="space-y-3">
         <Field label="Name" id="meet-name">
           <Input
             ref={nameField}
@@ -1368,7 +1440,11 @@ export function MeetBooking({
         <Turnstile
           ref={turnstile}
           siteKey={turnstileSiteKey}
-          onToken={setToken}
+          onToken={(next) => {
+            tokenNow.current = next;
+            setToken(next);
+            if (next) onNextToken.current?.();
+          }}
           onFail={() => setCheckFailed(true)}
         />
       )}
@@ -1389,7 +1465,7 @@ export function MeetBooking({
               hostZone,
               bookerZone,
             )}
-            disabled={book.isPending}
+            disabled={isPending}
             onBack={() => backTo(each)}
           />
         ))}
@@ -1556,7 +1632,7 @@ export function MeetBooking({
       </p>
       {/* The ring holds while the booking is in flight, so a slow answer
           still finds it there to hand to the pass (takeRing). */}
-      <BookDust ready={named && (canBook || book.isPending)} />
+      <BookDust ready={named && (canBook || isPending)} />
 
       <div ref={column} className="min-w-0 space-y-5">
         {(link.lengths.length > 1 || !gridShown) && (

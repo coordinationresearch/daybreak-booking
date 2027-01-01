@@ -909,6 +909,96 @@ describe("booking on /meet", () => {
     );
     expect(document.body.textContent).toContain("Google Meet");
   });
+
+  /** A deployment that books a time once and answers a repeat by its ID; `arrives` false drops the request on its way there. */
+  const deployment = () => {
+    const bookings: Record<string, unknown>[] = [];
+    const lose = (arrives: boolean) =>
+      mocks.mutateAsync.mockImplementationOnce((input: Record<string, unknown>) => {
+        if (arrives) bookings.push(input);
+        return Promise.reject(new Error("network"));
+      });
+    mocks.mutateAsync.mockImplementation((input: Record<string, unknown>) => {
+      const first = bookings.find((b) => b.requestId === input.requestId);
+      if (!first && bookings.some((b) => b.start === input.start))
+        return Promise.resolve({ ok: false, code: "taken", message: MESSAGES.taken });
+      if (!first) bookings.push(input);
+      return Promise.resolve({ ok: true, booked: { start: at(11), end: at(11, 30), title: "Ana 🤝 Sam" } });
+    });
+    return { bookings, lose };
+  };
+  const correctEmail = async (user: Awaited<ReturnType<typeof fillForm>>, email: string) => {
+    await user.clear(screen.getByLabelText("Email"));
+    await user.type(screen.getByLabelText("Email"), email);
+  };
+
+  it("shows a booking that went through as its answer was lost, though the form changed since", async () => {
+    const { bookings, lose } = deployment();
+    lose(true);
+    render(<MeetBooking slug="meet" initial={PAGE} />);
+    const user = await fillForm();
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    await screen.findByRole("button", { name: "Try again" });
+    await correctEmail(user, "ana.lopez@example.com");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "You're meeting Sam" })).toBeTruthy();
+    expect(bookings).toHaveLength(1);
+    expect(sent()[2]).toEqual(sent()[0]);
+    // Where the invite really went.
+    expect(document.body.textContent).toContain("Invite sent to ana@example.com");
+  }, 15_000);
+
+  it("books only the corrected details when the first request never arrived", async () => {
+    const { bookings, lose } = deployment();
+    lose(false);
+    lose(false);
+    render(<MeetBooking slug="meet" initial={PAGE} />);
+    const user = await fillForm();
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    await screen.findByRole("button", { name: "Try again" });
+    await correctEmail(user, "ana.l@example.com");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(2));
+    await correctEmail(user, "ana.lopez@example.com");
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "You're meeting Sam" })).toBeTruthy();
+    expect(bookings.map((b) => b.email)).toEqual(["ana.lopez@example.com"]);
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(3);
+  }, 15_000);
+
+  it("says the time was taken when someone else has it and the first request never arrived", async () => {
+    const { bookings, lose } = deployment();
+    lose(false);
+    render(<MeetBooking slug="meet" initial={PAGE} />);
+    const user = await fillForm();
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    await screen.findByRole("button", { name: "Try again" });
+    bookings.push({ requestId: "another guest's", start: at(11) });
+    await correctEmail(user, "ana.lopez@example.com");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(MESSAGES.taken));
+    expect(bookings).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Pick a time first" })).toBeTruthy();
+  }, 15_000);
+
+  it("keeps the time, to ask again, when the first request's answer is lost a second time", async () => {
+    const { bookings, lose } = deployment();
+    lose(true);
+    render(<MeetBooking slug="meet" initial={PAGE} />);
+    const user = await fillForm();
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    await screen.findByRole("button", { name: "Try again" });
+    await correctEmail(user, "ana.lopez@example.com");
+    mocks.mutateAsync
+      .mockResolvedValueOnce({ ok: false, code: "taken", message: MESSAGES.taken })
+      .mockRejectedValueOnce(new Error("network"));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(MESSAGES.unavailable));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "You're meeting Sam" })).toBeTruthy();
+    expect(bookings).toHaveLength(1);
+  }, 15_000);
 });
 
 describe("the week strip from the keyboard", () => {
