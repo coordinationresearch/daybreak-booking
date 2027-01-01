@@ -1049,7 +1049,7 @@ export function MeetBooking({
   };
   const removePhone = () => {
     phoneOffered.current = true;
-    setFields((f) => ({ ...f, phone: "" }));
+    type("phone", "");
     setPhoneOpen(false);
     setPhoneFilled(false);
     // Its own button closes with the field, so the keyboard goes to the

@@ -980,6 +980,19 @@ describe("booking on /meet", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("takes the refusal away with the phone number it was about", async () => {
+    mocks.mutateAsync.mockResolvedValueOnce({ ok: false, code: "invalid", message: "That doesn't read.", field: "phone" });
+    render(<MeetBooking slug="meet" initial={PAGE} />);
+    const user = await fillForm();
+    await user.click(screen.getByRole("button", { name: "Add phone" }));
+    await user.type(screen.getByLabelText("Phone"), "12");
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    await screen.findByRole("alert");
+    await user.click(screen.getByRole("button", { name: "Remove phone" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.querySelector("[aria-invalid]")).toBeNull();
+  });
+
   it("says what's wrong, as before, when a deployment names no field", async () => {
     mocks.mutateAsync.mockResolvedValueOnce({ ok: false, code: "invalid", message: "That doesn't read." });
     render(<MeetBooking slug="meet" initial={PAGE} />);
