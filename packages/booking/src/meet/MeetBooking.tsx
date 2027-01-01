@@ -497,6 +497,8 @@ export function MeetBooking({
   const phoneField = useRef<HTMLInputElement>(null);
   const addPhoneButton = useRef<HTMLButtonElement>(null);
   const [token, setToken] = useState<string | null>(null);
+  const [checkFailed, setCheckFailed] = useState(false);
+  const checkLine = useRef<HTMLDivElement>(null);
   const [failure, setFailure] = useState<Extract<
     BookResult,
     { ok: false }
@@ -971,14 +973,39 @@ export function MeetBooking({
           length={length}
         />
       </PressButton>
-      {needsToken &&
-        token === null &&
-        selection !== null &&
-        !book.isPending && (
-          <p className={cn(styles.secondary, "text-center text-xs")}>
-            Checking you&apos;re a person...
-          </p>
-        )}
+      {/* Takes the keyboard as Try again goes, so it isn't lost with it. */}
+      {needsToken && (
+        <div
+          ref={checkLine}
+          tabIndex={-1}
+          className="outline-none empty:!mt-0"
+        >
+          {token === null &&
+            selection !== null &&
+            !book.isPending &&
+            (checkFailed ? (
+              <div className="space-y-1">
+                <Problem>{MESSAGES.checkFailed}</Problem>
+                <button
+                  type="button"
+                  onClick={() => {
+                    checkLine.current?.focus();
+                    setCheckFailed(false);
+                    turnstile.current?.retry();
+                  }}
+                  className={styles.add}
+                >
+                  <ArrowClockwiseIcon size={13} weight="bold" aria-hidden />
+                  Try again
+                </button>
+              </div>
+            ) : (
+              <p className={cn(styles.secondary, "text-center text-xs")}>
+                Checking you&apos;re a person...
+              </p>
+            ))}
+        </div>
+      )}
     </>
   );
 
@@ -1342,6 +1369,7 @@ export function MeetBooking({
           ref={turnstile}
           siteKey={turnstileSiteKey}
           onToken={setToken}
+          onFail={() => setCheckFailed(true)}
         />
       )}
 

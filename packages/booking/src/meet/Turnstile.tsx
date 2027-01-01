@@ -37,12 +37,12 @@ function loadTurnstile(): Promise<TurnstileApi> {
     const script = document.createElement("script");
     script.src = SCRIPT_URL;
     script.async = true;
-    script.onload = () =>
-      window.turnstile
-        ? resolve(window.turnstile)
-        : reject(new Error("Turnstile did not load"));
-    script.onerror = () => {
+    // An ad blocker may give an empty script, which loads and brings nothing.
+    script.onload = script.onerror = () => {
+      // So the next try after a failure loads it afresh.
       loading = null;
+      if (window.turnstile) return resolve(window.turnstile);
+      script.remove();
       reject(new Error("Turnstile did not load"));
     };
     document.head.appendChild(script);
@@ -50,7 +50,11 @@ function loadTurnstile(): Promise<TurnstileApi> {
   return loading;
 }
 
-export type TurnstileHandle = { reset: () => void };
+export type TurnstileHandle = {
+  reset: () => void;
+  /** Loads the check again after `onFail`. */
+  retry: () => void;
+};
 
 /**
  * Where the widget draws when the page lives in a shadow root, as
@@ -66,17 +70,25 @@ export const TurnstileHostContext = createContext<HTMLElement | null>(null);
  */
 export const Turnstile = forwardRef<
   TurnstileHandle,
-  { siteKey: string; onToken: (token: string | null) => void }
->(function Turnstile({ siteKey, onToken }, ref) {
+  {
+    siteKey: string;
+    onToken: (token: string | null) => void;
+    /** The check couldn't load, as where a network blocks Cloudflare. */
+    onFail: () => void;
+  }
+>(function Turnstile({ siteKey, onToken, onFail }, ref) {
   const own = useRef<HTMLDivElement>(null);
   const host = useContext(TurnstileHostContext);
   const container = { get current() { return host ?? own.current; } };
   // The slot's box stands in for /meet's div, which is hidden while empty.
   const [drawn, setDrawn] = useState(false);
   const widget = useRef<string | null>(null);
+  const [tries, setTries] = useState(0);
   const tokenHandler = useRef(onToken);
+  const failHandler = useRef(onFail);
   useEffect(() => {
     tokenHandler.current = onToken;
+    failHandler.current = onFail;
   });
 
   useImperativeHandle(ref, () => ({
@@ -86,6 +98,7 @@ export const Turnstile = forwardRef<
         window.turnstile.reset(widget.current);
       }
     },
+    retry: () => setTries((n) => n + 1),
   }));
 
   useEffect(() => {
@@ -105,7 +118,11 @@ export const Turnstile = forwardRef<
         });
         setDrawn(true);
       })
-      .catch(() => tokenHandler.current(null));
+      .catch(() => {
+        if (cancelled) return;
+        tokenHandler.current(null);
+        failHandler.current();
+      });
     return () => {
       cancelled = true;
       if (widget.current && window.turnstile) {
@@ -115,7 +132,7 @@ export const Turnstile = forwardRef<
     };
     // `container` reads `host` or the div; `host` is the dependency.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [siteKey, host]);
+  }, [siteKey, host, tries]);
 
   return host ? (
     <div className={drawn ? "min-h-0" : "hidden"}>

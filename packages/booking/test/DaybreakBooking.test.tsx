@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import "./support/jsdom-range.js";
+import { MESSAGES } from "../src/page/request.js";
 import type * as Zones from "../src/page/zones.js";
 import { zonedTime } from "../src/page/zones.js";
 import { DaybreakBooking } from "../src/react/index.js";
@@ -213,6 +214,43 @@ describe("booking a link through its proxy", () => {
     } finally {
       delete window.turnstile;
     }
+  });
+});
+
+describe("a person check that can't load", () => {
+  afterEach(() => {
+    cleanup();
+    delete window.turnstile;
+    for (const script of document.head.querySelectorAll("script")) script.remove();
+  });
+
+  // An ad blocker refuses the script, or gives an empty one in its place.
+  it.each(["error", "load"])("says so, and Try again loads it afresh, after the script's %s", async (blocked) => {
+    const script = () => document.head.querySelector<HTMLScriptElement>('script[src*="challenges.cloudflare.com"]');
+    const proxy = fakeProxy();
+    render(<DaybreakBooking api="/api/booking" slug="meet" initial={PAGE} turnstileSiteKey="example-site-key" fetch={proxy.fetch} />);
+    await waitFor(() => expect(script()).toBeTruthy());
+    const first = script()!;
+    fireEvent(first, new Event(blocked));
+    expect((await screen.findByRole("alert")).textContent).toBe(MESSAGES.checkFailed);
+    expect(screen.queryByText("Checking you're a person...")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(script()).toBeTruthy());
+    expect(script()).not.toBe(first);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement?.textContent).toBe("Checking you're a person...");
+    expect(book()).toHaveProperty("disabled", true);
+    window.turnstile = {
+      render: (_, options) => {
+        options.callback("pass");
+        return "widget-1";
+      },
+      reset: vi.fn(),
+      remove: vi.fn(),
+    };
+    fireEvent(script()!, new Event("load"));
+    await waitFor(() => expect(book()).toHaveProperty("disabled", false));
   });
 });
 

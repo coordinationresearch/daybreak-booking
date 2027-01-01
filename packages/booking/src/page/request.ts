@@ -184,6 +184,7 @@ export const MESSAGES = {
   closed: "Booking isn't open right now.",
   notFound: "This booking link isn't open.",
   challenge: "The check that you're a person didn't go through. Try it again.",
+  checkFailed: "The check that you're a person couldn't load. This network or an ad blocker may be stopping it.",
   pending: "Google hasn't confirmed this time yet. Check again, or watch for the invite by email.",
   unavailable: "Couldn't reach the calendar. Try again.",
   placeChanged: "Where you'll meet has changed since you opened this page. Check it, then book again.",
