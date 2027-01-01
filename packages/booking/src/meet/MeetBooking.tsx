@@ -47,6 +47,7 @@ import {
   type BookResult,
   type Booked,
   type BookingFields,
+  type MarkedField,
   GUESTS_MOST,
   MEETING_NAME_LENGTH,
   MESSAGES,
@@ -114,6 +115,8 @@ const noSubscription = () => () => undefined;
 /** The booking form, which the phone's docked Book button submits from
  * outside it. */
 const FORM_ID = "meet-booking";
+/** The refusal under a field, which describes it. */
+const PROBLEM_ID = "meet-problem";
 
 /**
  * Below 872px, the phone's layout: the Days alone, with the booking in the
@@ -636,9 +639,26 @@ export function MeetBooking({
   // The fields and Book are disabled while a booking is sent, which drops
   // the keyboard's place, so a refusal takes it up.
   const problem = useRef<HTMLParagraphElement>(null);
+  const wrong = failure?.code === "invalid" ? failure.field : undefined;
   useEffect(() => {
-    if (failure) problem.current?.focus();
-  }, [failure]);
+    if (wrong) scope().getElementById(`meet-${wrong}`)?.focus();
+    else if (failure) problem.current?.focus();
+  }, [failure, wrong]);
+  /** Types in a field, whose refusal goes once it's changed. */
+  const type = (field: MarkedField, value: string) => {
+    setFields((f) => ({ ...f, [field]: value }));
+    if (field === wrong) setFailure(null);
+  };
+  /** What marks the field Daybreak refused, and ties it to the message. */
+  const marked = (field: MarkedField) =>
+    field === wrong
+      ? { "aria-invalid": true, "aria-describedby": PROBLEM_ID }
+      : {};
+  /** The refusal, under the field it's about. */
+  const refusal = (field: MarkedField) =>
+    field === wrong && failure ? (
+      <Problem id={PROBLEM_ID}>{failure.message}</Problem>
+    ) : null;
 
   // Back from the confirmation, its button gone, the keyboard goes on from
   // the calendar.
@@ -1221,7 +1241,7 @@ export function MeetBooking({
       </div>
 
       <fieldset disabled={isPending} className="space-y-3">
-        <Field label="Name" id="meet-name">
+        <Field label="Name" id="meet-name" refusal={refusal("name")}>
           <Input
             ref={nameField}
             id="meet-name"
@@ -1232,14 +1252,15 @@ export function MeetBooking({
             maxLength={100}
             autoComplete="name"
             value={fields.name}
+            {...marked("name")}
             onChange={(e) => {
               noteWhole("name", fields.name, e.target.value);
-              setFields({ ...fields, name: e.target.value });
+              type("name", e.target.value);
             }}
             className={styles.input}
           />
         </Field>
-        <Field label="Email" id="meet-email">
+        <Field label="Email" id="meet-email" refusal={refusal("email")}>
           <Input
             id="meet-email"
             type="email"
@@ -1250,9 +1271,10 @@ export function MeetBooking({
             maxLength={254}
             autoComplete="email"
             value={fields.email}
+            {...marked("email")}
             onChange={(e) => {
               noteWhole("email", fields.email, e.target.value);
-              setFields({ ...fields, email: e.target.value });
+              type("email", e.target.value);
             }}
             className={styles.input}
           />
@@ -1267,6 +1289,7 @@ export function MeetBooking({
               label="Phone"
               id="meet-phone"
               optional
+              refusal={refusal("phone")}
               hint={
                 <Hint
                   label="Why a phone number"
@@ -1288,13 +1311,14 @@ export function MeetBooking({
                   maxLength={40}
                   tabIndex={phoneOpen ? undefined : -1}
                   value={fields.phone}
+                  {...marked("phone")}
                   onFocus={() => {
                     phoneAsked.current = true;
                     setPhoneOpen(true);
                   }}
                   onChange={(e) => {
                     const phone = e.target.value;
-                    setFields((f) => ({ ...f, phone }));
+                    type("phone", phone);
                     if (phone && !phoneOpen) {
                       setPhoneOpen(true);
                       setPhoneFilled(true);
@@ -1428,7 +1452,12 @@ export function MeetBooking({
             </Reveal>
           </div>
         </Collapse>
-        <Field label="LinkedIn" id="meet-linkedin" optional>
+        <Field
+          label="LinkedIn"
+          id="meet-linkedin"
+          optional
+          refusal={refusal("linkedin")}
+        >
           <Input
             id="meet-linkedin"
             inputMode="url"
@@ -1441,16 +1470,23 @@ export function MeetBooking({
             spellCheck={false}
             placeholder="/in/yourname"
             value={fields.linkedin}
-            onChange={(e) => setFields({ ...fields, linkedin: e.target.value })}
+            {...marked("linkedin")}
+            onChange={(e) => type("linkedin", e.target.value)}
             className={styles.input}
           />
         </Field>
-        <Field label="What it's about" id="meet-about" optional>
+        <Field
+          label="What it's about"
+          id="meet-about"
+          optional
+          refusal={refusal("about")}
+        >
           <GrowingText
             id="meet-about"
             maxLength={200}
             value={fields.about}
-            onChange={(about) => setFields({ ...fields, about })}
+            onChange={(about) => type("about", about)}
+            {...marked("about")}
           />
         </Field>
       </fieldset>
@@ -1468,7 +1504,7 @@ export function MeetBooking({
         />
       )}
 
-      {failure && recoveryFor(failure.code) !== "repick" && (
+      {failure && !wrong && recoveryFor(failure.code) !== "repick" && (
         <Problem focusRef={problem}>{failure.message}</Problem>
       )}
 
@@ -1962,11 +1998,14 @@ function GrowingText({
   maxLength,
   value,
   onChange,
+  ...marked
 }: {
   id: string;
   maxLength: number;
   value: string;
   onChange: (value: string) => void;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -1983,6 +2022,7 @@ function GrowingText({
       maxLength={maxLength}
       value={value}
       onChange={(e) => onChange(e.target.value)}
+      {...marked}
       className={cn(
         "flex w-full rounded-md border border-input bg-transparent px-3 text-base shadow-sm transition-colors placeholder:text-muted-foreground focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
         styles.input,
@@ -2023,15 +2063,18 @@ function StillOpen({
 
 /** A refusal or failure, in the ink with an icon: red is only the now line. */
 function Problem({
+  id,
   focusRef,
   children,
 }: {
+  id?: string;
   /** For one that takes the keyboard as it's said. */
   focusRef?: React.Ref<HTMLParagraphElement>;
   children: React.ReactNode;
 }) {
   return (
     <p
+      id={id}
       ref={focusRef}
       role="alert"
       tabIndex={focusRef ? -1 : undefined}
@@ -2053,11 +2096,14 @@ function Field({
   id,
   optional,
   hint,
+  refusal,
   children,
 }: {
   label: string;
   id: string;
   optional?: boolean;
+  /** What Daybreak said is wrong with it. */
+  refusal?: React.ReactNode;
   /** A `Hint` after the label, for why the field asks. */
   hint?: React.ReactNode;
   children: React.ReactNode;
@@ -2078,6 +2124,7 @@ function Field({
         )}
       </div>
       {children}
+      {refusal}
     </div>
   );
 }

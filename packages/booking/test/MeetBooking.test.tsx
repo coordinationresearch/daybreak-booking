@@ -959,6 +959,36 @@ describe("booking on /meet", () => {
     rects.mockRestore();
   });
 
+  it.each([
+    ["name", "Name"],
+    ["email", "Email"],
+    ["about", /^What it's about/],
+  ])("marks the %s Daybreak refused, ties it to the message, and clears both once it's changed", async (field, label) => {
+    mocks.mutateAsync.mockResolvedValueOnce({ ok: false, code: "invalid", message: "That doesn't read.", field });
+    render(<MeetBooking slug="meet" initial={PAGE} />);
+    const user = await fillForm();
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    const alert = await screen.findByRole("alert");
+    const input = screen.getByLabelText(label);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(input.getAttribute("aria-describedby")!)).toBe(alert);
+    expect(alert.textContent).toBe("That doesn't read.");
+    expect(document.querySelectorAll("[aria-invalid]")).toHaveLength(1);
+    expect(document.activeElement).toBe(input);
+    await user.type(input, "x");
+    expect(document.querySelector("[aria-invalid]")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says what's wrong, as before, when a deployment names no field", async () => {
+    mocks.mutateAsync.mockResolvedValueOnce({ ok: false, code: "invalid", message: "That doesn't read." });
+    render(<MeetBooking slug="meet" initial={PAGE} />);
+    const user = await fillForm();
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("That doesn't read.");
+    expect(document.querySelector("[aria-invalid]")).toBeNull();
+  });
+
   /** A deployment that books a time once and answers a repeat by its ID; `arrives` false drops the request on its way there. */
   const deployment = () => {
     const bookings: Record<string, unknown>[] = [];

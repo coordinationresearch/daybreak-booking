@@ -90,6 +90,12 @@ describe("Daybreak's answers", () => {
     expect(readBookingAnswer(400, null)).toMatchObject({ code: "invalid" });
   });
 
+  it("reads which field a refusal means, where the deployment says and the form has one to mark", () => {
+    const read = (field: unknown) => readBookingAnswer(400, { error: { code: "invalid", message: "No.", field } });
+    expect(read("about")).toEqual({ ok: false, code: "invalid", message: "No.", field: "about" });
+    for (const other of [undefined, "guests", "toString", 7]) expect(read(other)).toEqual({ ok: false, code: "invalid", message: "No." });
+  });
+
   it("puts its own words on every other refusal", () => {
     const secret = { error: { code: "taken", message: "internal detail" } };
     expect(readBookingAnswer(409, secret)).toEqual({

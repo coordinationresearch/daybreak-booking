@@ -35,8 +35,8 @@ export const BOOKING_ERRORS = {
 /** A code from the deployment, or one a proxy adds: `forbidden` (the person check) and `unavailable` (the deployment didn't answer). */
 export type BookingErrorCode = keyof typeof BOOKING_ERRORS | "forbidden" | "unavailable";
 
-/** Every error's body: `{ error: { code, message } }`, with `pending` the `requestId` to ask again with, and with `place_changed` where the link meets now. */
-export type BookingErrorBody = { error: { code: string; message: string; requestId?: string; call?: BookingCall } };
+/** Every error's body: `{ error: { code, message } }`, with `pending` the `requestId` to ask again with, with `place_changed` where the link meets now, and with `invalid` the booker's field to fix, when it's one. */
+export type BookingErrorBody = { error: { code: string; message: string; requestId?: string; call?: BookingCall; field?: string } };
 
 /** The place a `place_changed` refusal gives, or null when it gives none this version can show. */
 export function callOf(value: unknown): BookingCall | null {

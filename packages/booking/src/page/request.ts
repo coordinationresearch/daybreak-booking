@@ -139,9 +139,14 @@ export type BookingErrorCode =
   /** Daybreak couldn't be reached or answered something unexpected. */
   | "unavailable";
 
+/** The fields the form marks when Daybreak refuses one. It can't say which guest it means, and the meeting's name has no label to mark. */
+const MARKED_FIELDS = ["name", "email", "about", "linkedin", "phone"] as const;
+export type MarkedField = (typeof MARKED_FIELDS)[number];
+
 export type BookResult =
   | { ok: true; booked: Booked }
-  | { ok: false; code: Exclude<BookingErrorCode, "place_changed">; message: string }
+  /** `field` is the one an `invalid` refusal means, where the deployment says and the form can mark it. */
+  | { ok: false; code: Exclude<BookingErrorCode, "place_changed">; message: string; field?: MarkedField }
   /** `call` is where the link meets now, which the page shows before it sends the booking again. */
   | { ok: false; code: "place_changed"; message: string; call: BookingCall };
 
@@ -213,8 +218,9 @@ export function readBookingAnswer(status: number, body: unknown): BookResult {
   }
   const error =
     "error" in object && typeof object.error === "object" && object.error
-      ? (object.error as { code?: unknown; message?: unknown; call?: unknown })
+      ? (object.error as { code?: unknown; message?: unknown; call?: unknown; field?: unknown })
       : {};
+  const field = MARKED_FIELDS.find((each) => each === error.field);
   switch (status) {
     case 400:
       return {
@@ -224,6 +230,7 @@ export function readBookingAnswer(status: number, body: unknown): BookResult {
           typeof error.message === "string" && error.message.trim() !== ""
             ? error.message
             : "Something in the form doesn't look right.",
+        ...(field && { field }),
       };
     case 403:
       return { ok: false, code: "challenge", message: MESSAGES.challenge };

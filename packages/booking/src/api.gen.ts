@@ -399,6 +399,11 @@ export interface operations {
                             /** @constant */
                             code: "invalid";
                             message: string;
+                            /**
+                             * @description The request's field that doesn't read, when it's one the booker typed, for a form to mark.
+                             * @enum {string}
+                             */
+                            field?: "name" | "email" | "about" | "linkedin" | "phone" | "guests" | "meetingName";
                         };
                     };
                 };

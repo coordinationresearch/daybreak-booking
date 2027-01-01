@@ -242,13 +242,16 @@ async function verifyTurnstile(
   }
 }
 
-/** The deployment's refusal, rebuilt from its code and message alone, a `pending` booking's request ID, and `place_changed`'s place, or 502 `unavailable` for anything else. */
+/** The deployment's refusal, rebuilt from its code and message alone, a `pending` booking's request ID, `place_changed`'s place, and `invalid`'s field, or 502 `unavailable` for anything else. */
 function passRefusal({ status, body }: RawAnswer): Response {
   const error = isObject(body) && isObject(body.error) ? body.error : null;
   if (status >= 400 && status < 500 && error && typeof error.code === "string") {
     const message = typeof error.message === "string" ? error.message : error.code;
     const call = error.code === "place_changed" ? callOf(error.call) : null;
     if (call) return json(status, { error: { code: error.code, message, call } }, "no-store");
+    if (error.code === "invalid" && typeof error.field === "string") {
+      return json(status, { error: { code: error.code, message, field: error.field } }, "no-store");
+    }
     return refuse(status, error.code, message);
   }
   if (status === 503 && error && typeof error.code === "string") {

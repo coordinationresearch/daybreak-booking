@@ -334,6 +334,31 @@
       }
     },
     {
+      "name": "invalid field",
+      "given": "a link",
+      "request": {
+        "method": "POST",
+        "path": "/book/v1/meet",
+        "body": {
+          "start": 1791579600000,
+          "length": 30,
+          "name": "Ana de Lima",
+          "email": "ana@example.com",
+          "about": "See example.com"
+        }
+      },
+      "response": {
+        "status": 400,
+        "body": {
+          "error": {
+            "code": "invalid",
+            "message": "What it's about can't hold a web address",
+            "field": "about"
+          }
+        }
+      }
+    },
+    {
       "name": "not_found",
       "given": "a link",
       "request": {

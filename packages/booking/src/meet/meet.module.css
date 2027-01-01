@@ -1160,6 +1160,11 @@
   color: rgb(var(--mt-ink) / 0.35);
 }
 
+/* The field to fix, in the ink as its message is: red is only the now line. */
+.input[aria-invalid="true"] {
+  border-color: rgb(var(--mt-ink) / 0.8);
+}
+
 .input:focus-visible {
   border-color: rgb(var(--mt-accent));
   box-shadow: 0 0 0 3px rgb(var(--mt-accent) / 0.25);
@@ -1497,6 +1502,10 @@
   --field-fill: var(--mt-field);
   border-color: rgb(var(--mt-ink) / 0.1);
   font-size: 16px;
+}
+
+.sheet .input[aria-invalid="true"] {
+  border-color: rgb(var(--mt-ink) / 0.8);
 }
 
 .sheet .primary {
