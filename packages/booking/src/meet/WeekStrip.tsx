@@ -1307,6 +1307,7 @@ export function WeekStrip({
             <div data-slide className="relative isolate">
               <div
                 ref={gridRef}
+                data-times
                 role="group"
                 tabIndex={0}
                 aria-label="Open times this week"

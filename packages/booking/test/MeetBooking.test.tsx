@@ -934,6 +934,31 @@ describe("booking on /meet", () => {
     expect(document.body.textContent).toContain("Google Meet");
   });
 
+  it.each([
+    ["unavailable", MESSAGES.unavailable],
+    ["taken", MESSAGES.taken],
+  ])("gives the keyboard to the message when a booking comes back %s", async (code, message) => {
+    mocks.mutateAsync.mockResolvedValueOnce({ ok: false, code, message });
+    render(<MeetBooking slug="meet" initial={PAGE} />);
+    const user = await fillForm();
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(message);
+    expect(document.activeElement).toBe(alert);
+  });
+
+  it("gives the keyboard to the calendar after Book another time", async () => {
+    // jsdom lays nothing out, and the calendar shown is the one with a box.
+    const rects = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList);
+    mocks.mutateAsync.mockResolvedValueOnce({ ok: true, booked: { start: at(11), end: at(11, 30), title: "Ana 🤝 Sam" } });
+    render(<MeetBooking slug="meet" initial={PAGE} />);
+    const user = await fillForm();
+    await user.click(screen.getByRole("button", { name: "Book 30 minutes" }));
+    await user.click(await screen.findByText("Book another time"));
+    await waitFor(() => expect(document.activeElement).toBe(computerGrid()));
+    rects.mockRestore();
+  });
+
   /** A deployment that books a time once and answers a repeat by its ID; `arrives` false drops the request on its way there. */
   const deployment = () => {
     const bookings: Record<string, unknown>[] = [];

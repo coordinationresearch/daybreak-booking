@@ -633,6 +633,24 @@ export function MeetBooking({
     if (booked) bookedHeading.current?.focus();
   }, [booked]);
 
+  // The fields and Book are disabled while a booking is sent, which drops
+  // the keyboard's place, so a refusal takes it up.
+  const problem = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (failure) problem.current?.focus();
+  }, [failure]);
+
+  // Back from the confirmation, its button gone, the keyboard goes on from
+  // the calendar.
+  const another = useRef(false);
+  useEffect(() => {
+    if (booked || !another.current) return;
+    another.current = false;
+    [...(column.current?.querySelectorAll<HTMLElement>("[data-times]") ?? [])]
+      .find((grid) => grid.getClientRects().length > 0)
+      ?.focus({ preventScroll: true });
+  }, [booked]);
+
   // After the sheet opens, so its fields take focus.
   useEffect(() => {
     if (focusName > 0) nameField.current?.focus();
@@ -871,6 +889,7 @@ export function MeetBooking({
 
   const reset = (dust?: Seed[]) => {
     returning.current = dust ?? null;
+    another.current = true;
     setBooked(null);
     const last = unconfirmed.at(-1);
     if (last) backTo(last);
@@ -1450,7 +1469,7 @@ export function MeetBooking({
       )}
 
       {failure && recoveryFor(failure.code) !== "repick" && (
-        <Problem>{failure.message}</Problem>
+        <Problem focusRef={problem}>{failure.message}</Problem>
       )}
 
       {/* Said as soon as another time is picked, before it's asked for. */}
@@ -1673,7 +1692,7 @@ export function MeetBooking({
         )}
 
         {failure && recoveryFor(failure.code) === "repick" && (
-          <Problem>{failure.message}</Problem>
+          <Problem focusRef={problem}>{failure.message}</Problem>
         )}
 
         {failed.length > 0 ? (
@@ -2003,9 +2022,21 @@ function StillOpen({
 }
 
 /** A refusal or failure, in the ink with an icon: red is only the now line. */
-function Problem({ children }: { children: React.ReactNode }) {
+function Problem({
+  focusRef,
+  children,
+}: {
+  /** For one that takes the keyboard as it's said. */
+  focusRef?: React.Ref<HTMLParagraphElement>;
+  children: React.ReactNode;
+}) {
   return (
-    <p role="alert" className="flex items-start gap-2 text-sm font-semibold">
+    <p
+      ref={focusRef}
+      role="alert"
+      tabIndex={focusRef ? -1 : undefined}
+      className="flex items-start gap-2 text-sm font-semibold outline-none"
+    >
       <WarningCircleIcon
         size={16}
         weight="fill"
