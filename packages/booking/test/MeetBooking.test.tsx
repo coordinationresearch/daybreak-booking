@@ -18,6 +18,7 @@ import type * as Zones from "~/lib/booking/zones";
 import { zonedTime } from "~/lib/booking/zones";
 
 import { MeetBooking } from "../src/meet/MeetBooking";
+import { SpokenTimes } from "../src/meet/SpokenTimes";
 import { WeekStrip } from "../src/meet/WeekStrip";
 
 const PT = "America/Los_Angeles";
@@ -351,6 +352,29 @@ describe("booking on /meet", () => {
     expect(
       screen.getByRole("button", { name: "Book 30 minutes" }),
     ).toBeTruthy();
+  });
+
+  it("heads the spoken starts with the booker's own dates", () => {
+    // Kiritimati is 22 hours ahead: 9:00 and 9:30 AM PT are 7 AM the next
+    // day there, and 2 AM PT is midnight, so the first Day holds two dates.
+    const days = [
+      { day: "2026-11-10", open: [{ start: at(1), end: at(3) }, { start: at(9), end: at(10) }] },
+      { day: "2026-11-11", open: [{ start: at(1, 0, "2026-11-11"), end: at(2, 0, "2026-11-11") }] },
+    ];
+    render(
+      <SpokenTimes days={days} hostZone={PT} bookerZone="Pacific/Kiritimati" host="Sam" length={60} selection={null} suggestions={[]} onSelect={() => undefined} />,
+    );
+    expect(
+      screen.getAllByRole("region").map((d) => [d.getAttribute("aria-label"), ...[...d.querySelectorAll("button")].map((b) => b.textContent)]),
+    ).toEqual([
+      ["Tue, Nov 10th", "11:00 PM your time, 1:00 AM for Sam", "11:30 PM your time, 1:30 AM for Sam"],
+      [
+        "Wed, Nov 11th",
+        "12:00 AM your time, 2:00 AM for Sam",
+        "7:00 AM your time, 9:00 AM for Sam",
+        "11:00 PM your time, 1:00 AM for Sam",
+      ],
+    ]);
   });
 
   it("offers a length picker only when the link has several", () => {

@@ -7,6 +7,7 @@ import {
   dateLabel,
   sameClock,
   weekdayLabel,
+  zonedDate,
 } from "~/lib/booking/zones";
 
 type Props = {
@@ -23,7 +24,7 @@ type Props = {
 /**
  * The phone grid's open starts as buttons only screen readers reach, since
  * VoiceOver can't drag the meeting or send the grid's arrow keys. One list
- * per visible Day; a button picks its time as a tap on the grid does.
+ * per date on the booker's clock, as the hours are; a button picks its time as a tap on the grid does.
  */
 export function SpokenTimes({
   days,
@@ -35,13 +36,15 @@ export function SpokenTimes({
   suggestions,
   onSelect,
 }: Props) {
-  const open = days
-    .map((day) => ({ day: day.day, starts: startsIn(day.open, length) }))
-    .filter((day) => day.starts.length > 0);
+  const open = new Map<string, number[]>();
+  for (const start of days.flatMap((day) => startsIn(day.open, length))) {
+    const date = zonedDate(start, bookerZone);
+    open.set(date, [...(open.get(date) ?? []), start]);
+  }
   return (
     <div className="sr-only">
-      {open.length === 0 && <p>Nothing open on these days at this length.</p>}
-      {open.map(({ day, starts }) => (
+      {open.size === 0 && <p>Nothing open on these days at this length.</p>}
+      {[...open].map(([day, starts]) => (
         <section
           key={day}
           aria-label={`${weekdayLabel(day)}, ${dateLabel(day)}`}
